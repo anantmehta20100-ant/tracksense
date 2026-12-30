@@ -8,7 +8,13 @@ Nothing here stopped the work. Most important first.
    .\run.ps1 -Demo
    ```
 
-   The first lines must name the RTX 5060. Click the left plate, press Play, and compare with the screenshot in README.md. Then record the real speed:
+   The first lines must name the RTX 5060. Leave it open. In a second window, this plays the clip with plate A as the source, compares every final state with the truth and says whether a GPU was used:
+
+   ```powershell
+   .venv\Scripts\python scripts\check_chain.py
+   ```
+
+   Then record the real speed:
 
    ```powershell
    .venv\Scripts\python scripts\bench_fps.py

@@ -49,3 +49,7 @@ Choices made while the owner was away, with the reason for each.
 28. **`run.ps1 -Demo` renders the demo clip on first use**, because clips may not be committed. It downloads 149 photos, about 25 MB.
 29. **A video that breaks off is an error, not an ending.** Otherwise items would keep "No contact seen" for a part nobody checked.
 30. **Time comes from the time stamps in the video**, not from the stated frame rate, which screen recorders often get wrong.
+31. **A dish keeps its full outline while something covers its edge.** Detectors cut the covering item out of the dish, which looks like a gap at the very moment of contact. The last unobstructed outline counts as long as the dish has not moved.
+32. **An untouched item in plain sight keeps its ID**, even when the detector changes its mind about the class. Bowl and plate are easily mixed up from above.
+33. **Steady but weak detections are shown after about a second.** An item that is never shown is an item nobody is warned about.
+34. **No usage data leaves the computer.** Ultralytics and OpenVINO send analytics by default. Both are switched off.
