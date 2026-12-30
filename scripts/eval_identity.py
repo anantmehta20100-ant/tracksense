@@ -145,7 +145,7 @@ def main():
     a = p.parse_args()
     track = grid(track_buffer=[30, 90, 300], match_thresh=[0.7, 0.8, 0.95], track_high_thresh=[0.25, 0.45])
     track = [{**t, "new_track_thresh": t["track_high_thresh"]} for t in track]
-    hold = [{}] + grid(high=[0.3, 0.45], buffer=[4, 8], near=[0.3, 0.45], covered=[0.02, 0.1], settle_frames=[12, 20])
+    hold = [{}] + grid(high=[0.2, 0.3, 0.45], buffer=[4, 8], near=[0.3, 0.45], covered=[0.02, 0.1], settle_frames=[12, 20])
     attempts = [
         ("0a ByteTrack defaults", "bytetrack", [{}]),
         ("0b BoT-SORT defaults", "botsort", [{}]),

@@ -38,6 +38,7 @@ class IdentityConfig:
     trail_seconds: float = 5.0  # a hand that uncovered an object may still be carrying a second one for this long
     hand_margin: int = 2        # cells of 8 px added around hands
     near: float = 0.45          # reachable distance without a hand, as a share of object size
+    still: float = 0.20         # an object no hand touched and that reappears this close to its place is surely the same
     covered: float = 0.02       # an object a hand never covered by more than this share was not moved
     overlap: float = 0.10       # share of a returning object that must lie where the hand has been
     use_look: bool = False      # let appearance settle an ambiguous match
@@ -71,6 +72,7 @@ class Track:
     look: np.ndarray | None = None
     calm: int = 0               # frames in a row that it was seen in place with no hand on it
     recent: deque = field(default_factory=lambda: deque(maxlen=12))
+    path: deque = field(default_factory=lambda: deque(maxlen=5))    # its last sightings
     since: Counter = field(default_factory=Counter)     # classes seen since the ID was assigned
     expected: str = ""
     others: list = field(default_factory=list)          # what else it could have been at that moment
@@ -213,8 +215,11 @@ class IdentityTracker:
 
     def _mistrust(self, track, det, gone):
         """ByteTrack goes by position. Do not follow it onto something that may be another object."""
-        jumped = box_iou(track.det.box, det.box) < 0.1
+        # Measured over a few frames, because one box around two neighbours can lead from one to the other in small steps.
+        jumped = any(box_iou(d.box, det.box) < 0.1 for d in track.path)
         if (track in gone or jumped) and any(o is not track and GROUP[o.cls] == GROUP[det.cls] and self._can_reach(o, det) for o in gone):
+            if jumped:
+                track.det = track.path[0]       # remember where it was before the jump
             return True
         # Something in plain sight that nobody touched is the same object, whatever the detector calls it.
         if len(track.recent) == track.recent.maxlen and track.calm < 2 * track.recent.maxlen:
@@ -228,6 +233,7 @@ class IdentityTracker:
         track.det, track.time, track.visible = det, time, True
         track.votes[det.cls] += det.confidence
         track.recent.append(det.cls)
+        track.path.append(det)
         track.size = max(track.size * 0.98, det.diagonal)
         track.reach, track.covered, track.outside = None, 0.0, False
         if det.look is not None:
@@ -259,10 +265,13 @@ class IdentityTracker:
             r = track.reach
             track.outside = bool(r[0].any() or r[-1].any() or r[:, 0].any() or r[:, -1].any())
 
+    def _away(self, track, det):
+        return float(np.hypot(*(det.center - track.det.center)) / max(track.size, 1.0))
+
     def _can_reach(self, track, det):
-        in_place = np.hypot(*(det.center - track.det.center)) < self.cfg.near * max(track.size, 1.0)
+        in_place = self._away(track, det) < self.cfg.near
         if in_place or track.reach is None or track.covered < self.cfg.covered:
-            return bool(in_place)
+            return in_place
         spot = raster([det.polygon], self.size, SCALE)
         return float((spot & track.reach).sum()) > self.cfg.overlap * max(1, spot.sum())
 
@@ -290,7 +299,7 @@ class IdentityTracker:
             ready.append(key)
         # An object that no hand covered is still where it was, so it is nobody else's candidate.
         for key in ready:
-            fixed = [t for t in options[key] if t.covered < c.covered]
+            fixed = [t for t in options[key] if t.covered < c.covered and self._away(t, self.waiting[key].det) < c.still]
             if len(fixed) == 1:
                 options[key] = fixed
                 for other in ready:
@@ -361,5 +370,6 @@ class IdentityTracker:
             track.before, track.returned = (track.reach, track.covered), time
             if track.covered >= self.cfg.covered:
                 self.trails.append(Trail(track, track.reach.copy(), time + self.cfg.trail_seconds))
+        track.path.clear()
         track.others, track.expected, track.since = others, expected, Counter()
         self._see(track, w.det, time)

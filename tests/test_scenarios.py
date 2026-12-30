@@ -205,3 +205,31 @@ def test_a_fragment_of_a_fork_is_not_a_second_fork():
     assert len(out) == 1 and out[0].box[3] == 500 and out[0].confidence == 0.6
     blob = det("fork", 290, 290, 130, 220, 0.3)
     assert len(remove_duplicates([fork(300), fork(370), blob], (1280, 720))) == 2
+
+
+def test_fork_that_covers_the_edge_of_a_dish_touches_it():
+    """The detector leaves the fork, and some more, out of the outline of the plate."""
+    whole, notched = det("plate", 400, 100, 220, 220), det("plate", 400, 100, 220, 205)
+    s = Scene().run([whole, fork(500, 500)], 20)
+    s.mark(400)
+    for y in range(500, 316, -12):
+        s.run([whole, fork(500, y)], 1)
+    s.run([notched, fork(500, 316)], 15).run([whole, fork(500, 500)], 20)
+    assert s.level(500, "fork") == C
+
+
+@pytest.mark.parametrize("shift", [0, 60])
+def test_fork_that_stops_short_of_a_dish_does_not_touch_it(shift):
+    dish = lambda x: det("plate", x, 100, 220, 220)
+    s = Scene().run([dish(400), fork(500, 500)], 20)
+    s.mark(400)
+    s.run([dish(400 - shift), fork(500, 332)], 40)
+    assert s.level(500, "fork") == N
+
+
+def test_a_box_around_two_forks_does_not_lead_the_id_to_the_neighbour():
+    s = Scene().run([fork(300), fork(382)], 20)
+    s.mark(300)
+    s.run([fork(382)], 30, cover(300))
+    s.run([det("fork", 300, 300, 112, 200, 0.5)], 1).run([fork(300)], 2).run([fork(300), fork(382)], 40)
+    assert s.level(300) == C or s.unsure(300) and s.unsure(382)

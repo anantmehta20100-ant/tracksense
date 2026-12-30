@@ -52,6 +52,12 @@ def polygon_overlap(a, b, size):
     return both / max(1, (x | y).sum()), both / max(1, x.sum()), both / max(1, y.sum())
 
 
+def inside(now, then, size):
+    """True when one outline lies within another, give or take 4 px. So the object did not move, it is only partly covered."""
+    new, old = raster([now], size, 0.25), raster([then], size, 0.25)
+    return (new & cv2.dilate(old, np.ones((3, 3), np.uint8))).sum() >= 0.97 * new.sum()
+
+
 def remove_duplicates(dets, size):
     """The same object is sometimes reported twice, for example as a fork and as a knife, or whole and as a fragment.
     A bowl standing on a plate also overlaps a lot, so two different dishes must match almost exactly."""

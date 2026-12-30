@@ -1,9 +1,12 @@
 """Frame by frame pipeline: detections, identities, contacts, contamination."""
+import numpy as np
+
 from .contact import ContactDetector
-from .detect import GROUP, raster
+from .detect import GROUP, inside, raster
 from .graph import HANDS, ContaminationGraph, Level
 from .identity import IdentityTracker, classes
 
+CLEARANCE = 0.025      # room around a dish, as a share of the frame width, for its outline to count as unobstructed
 LABELS = {Level.NONE: "No contact seen", Level.POSSIBLE: "Possibly contaminated", Level.CONTAMINATED: "Contaminated"}
 NAMES = {Level.NONE: "none", Level.POSSIBLE: "possible", Level.CONTAMINATED: "contaminated"}
 
@@ -21,7 +24,7 @@ class Pipeline:
         self.identity = IdentityTracker(size, identity)
         self.contact = ContactDetector(size, contact)
         self.graph = ContaminationGraph(hands_carry)
-        self.time = 0.0
+        self.time, self.whole = 0.0, {}
 
     def step(self, time, detections):
         self.connect(time, *self.observe(time, detections))
@@ -29,13 +32,31 @@ class Pipeline:
     def observe(self, time, detections):
         """Who is where. Does not depend on contacts."""
         lost = self.identity.step(time, detections)
-        shapes = {t.id: ([t.det.polygon], t.det.confidence) for t in self.identity.visible() if t.time == time}
+        shapes = {t.id: (self._outlines(t, detections), t.det.confidence) for t in self.identity.visible() if t.time == time}
         hands = [d for d in detections if GROUP[d.cls] == 2 and d.confidence >= 0.35]
         assumed = self._stacked(time)
         if hands:
             shapes[HANDS] = ([h.polygon for h in hands], max(h.confidence for h in hands))
             assumed += [(HANDS, t.id) for t in self.identity.under_hand()]
         return lost, shapes, assumed, [t.id for t in self.identity.veiled()]
+
+    def _outlines(self, track, detections):
+        """The outline of a dish shrinks where something covers its edge, which looks like a gap at the moment of contact.
+        While the dish stays where it was, its last unobstructed outline counts too."""
+        det = track.det
+        if GROUP[det.cls] != 1:
+            return [det.polygon]
+        room = det.box + np.array([-1, -1, 1, 1]) * CLEARANCE * self.size[0]
+        if not any(GROUP[d.cls] != 1 and (d.box[:2] < room[2:]).all() and (d.box[2:] > room[:2]).all() for d in detections):
+            self.whole[track.id] = det.polygon
+            return [det.polygon]
+        whole = self.whole.get(track.id)
+        if whole is None:
+            return [det.polygon]
+        if not inside(det.polygon, whole, self.size):
+            del self.whole[track.id]
+            return [det.polygon]
+        return [det.polygon, whole]
 
     def connect(self, time, lost, shapes, assumed, veiled):
         """Who touches whom, and what that spreads."""
@@ -79,6 +100,7 @@ class Pipeline:
             if len(ids) > 1:
                 self.graph.identity_lost(self.time, ids)
         self.identity.interrupted()
+        self.whole.clear()
 
     def objects(self):
         out = []
