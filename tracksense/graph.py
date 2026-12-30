@@ -1,0 +1,155 @@
+"""Contamination graph. State is always recomputed by replaying the event history in time order.
+
+Levels: NONE (no contact seen), POSSIBLE (an identity was lost, so it may be contaminated), CONTAMINATED.
+"""
+from dataclasses import dataclass, field
+from enum import IntEnum
+
+HANDS = "hands"
+
+
+class Level(IntEnum):
+    NONE = 0
+    POSSIBLE = 1
+    CONTAMINATED = 2
+
+
+START, SOURCE, LOST, END = range(4)
+
+
+@dataclass
+class Event:
+    time: float
+    kind: int
+    ids: tuple
+    confidence: float = 1.0
+
+
+@dataclass
+class State:
+    level: dict = field(default_factory=dict)
+    cause: dict = field(default_factory=dict)
+    sources: set = field(default_factory=set)
+    uncertain: set = field(default_factory=set)
+    log: list = field(default_factory=list)
+
+
+class ContaminationGraph:
+    def __init__(self, hands_carry=False):
+        self.hands_carry = hands_carry
+        self.events = []
+        self._state = None
+
+    def _add(self, *event):
+        self.events.append(Event(*event))
+        self._state = None
+
+    def contact_start(self, time, a, b, confidence=1.0):
+        self._add(time, START, (a, b), confidence)
+
+    def contact_end(self, time, a, b):
+        self._add(time, END, (a, b))
+
+    def mark_source(self, time, obj):
+        self._add(time, SOURCE, (obj,))
+
+    def identity_lost(self, time, ids):
+        self._add(time, LOST, tuple(ids))
+
+    def set_hands(self, carry):
+        self.hands_carry = carry
+        self._state = None
+
+    def reset(self, time):
+        """Forget sources and history, but keep contacts that are still happening."""
+        active = {}
+        for e in self._ordered():
+            if e.kind == START:
+                active[frozenset(e.ids)] = e
+            elif e.kind == END:
+                active.pop(frozenset(e.ids), None)
+        self.events = [Event(time, START, e.ids, e.confidence) for e in active.values()]
+        self._state = None
+
+    def _ordered(self):
+        return sorted(self.events, key=lambda e: (e.time, e.kind))
+
+    @property
+    def state(self):
+        if self._state is None:
+            self._state = self._replay()
+        return self._state
+
+    def level(self, obj):
+        return self.state.level.get(obj, Level.NONE)
+
+    def is_uncertain(self, obj):
+        return obj in self.state.uncertain
+
+    def _replay(self):
+        s = State()
+        active = {}
+
+        def raise_to(obj, level, cause):
+            s.level[obj] = level
+            s.cause[obj] = cause
+            kind = "contaminated" if level == Level.CONTAMINATED else "possible"
+            s.log.append({"time": cause["time"], "kind": kind, "ids": [obj, cause["via"]],
+                          "how": cause["how"], "confidence": cause["confidence"]})
+
+        def spread(start, time):
+            queue = [start]
+            while queue:
+                x = queue.pop(0)
+                for pair, confidence in active.items():
+                    if x not in pair:
+                        continue
+                    y = next(i for i in pair if i != x)
+                    if s.level.get(y, Level.NONE) < s.level.get(x, Level.NONE):
+                        raise_to(y, s.level[x], {"time": time, "via": x, "how": "contact", "confidence": confidence})
+                        queue.append(y)
+
+        for e in self._ordered():
+            if HANDS in e.ids and not self.hands_carry:
+                continue
+            if e.kind == START:
+                active[frozenset(e.ids)] = e.confidence
+                s.log.append({"time": e.time, "kind": "contact", "ids": list(e.ids), "confidence": e.confidence})
+                for obj in e.ids:
+                    spread(obj, e.time)
+            elif e.kind == END:
+                active.pop(frozenset(e.ids), None)
+            elif e.kind == SOURCE:
+                obj = e.ids[0]
+                s.sources.add(obj)
+                s.uncertain.discard(obj)
+                s.level[obj] = Level.CONTAMINATED
+                s.cause[obj] = {"time": e.time, "via": None, "how": "source", "confidence": 1.0}
+                s.log.append({"time": e.time, "kind": "source", "ids": [obj]})
+                spread(obj, e.time)
+            elif e.kind == LOST:
+                s.uncertain.update(e.ids)
+                s.log.append({"time": e.time, "kind": "uncertain", "ids": list(e.ids)})
+                levels = [s.level.get(i, Level.NONE) for i in e.ids]
+                worst = e.ids[levels.index(max(levels))]
+                if max(levels) == Level.NONE or min(levels) == Level.CONTAMINATED:
+                    continue
+                for obj in e.ids:
+                    if s.level.get(obj, Level.NONE) == Level.NONE:
+                        raise_to(obj, Level.POSSIBLE, {"time": e.time, "via": worst, "how": "identity", "confidence": 0.5})
+                    else:
+                        s.level[obj] = Level.POSSIBLE
+                        s.sources.discard(obj)
+                for obj in {*e.ids, *(i for pair in active for i in pair)}:
+                    spread(obj, e.time)
+        return s
+
+    def chain(self, obj):
+        """Steps from the source to this object, oldest first."""
+        steps, seen = [], set()
+        while obj is not None and obj in self.state.cause and obj not in seen:
+            seen.add(obj)
+            cause = self.state.cause[obj]
+            steps.append({"id": obj, **cause})
+            obj = cause["via"]
+        return steps[::-1]

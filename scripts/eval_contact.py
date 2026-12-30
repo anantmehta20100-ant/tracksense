@@ -1,0 +1,124 @@
+"""Contact precision, recall and F1 plus contamination outcomes on the synthetic clips, end to end.
+
+Predicted contacts come from the full pipeline: detector, identity, contact. A prediction is correct when it names
+the same two objects as a true contact and overlaps it in time (0.5 s tolerance). Hands are left out: the scenes
+have no ground truth for whether an arm passing over an object touches it.
+Writes results/contact.json.
+"""
+import argparse
+import itertools
+import json
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import asdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from clips import ROOT, load, majority, match  # noqa: E402
+
+from tracksense.contact import ContactConfig  # noqa: E402
+from tracksense.graph import HANDS, Level  # noqa: E402
+from tracksense.pipeline import Pipeline  # noqa: E402
+
+GROUPS = ["moving", "contact_chain", "near_miss", "wrong_order"]
+SLACK = 0.5
+CLIPS = []
+
+
+def run(clip, settings):
+    fps = clip["fps"]
+    pipe = Pipeline(tuple(clip["size"]), contact=ContactConfig(**settings))
+    outcome, matches, source = clip["outcome"], [], None
+    for f, dets in enumerate(clip["detections"]):
+        pipe.step(f / fps, dets)
+        matches.append(match(clip["boxes"][f], [(t.id, t.det.box) for t in pipe.identity.visible()]))
+        if outcome and source is None and f >= 10 and outcome["source"] in matches[-1]:
+            source = matches[-1][outcome["source"]]
+            pipe.mark_source(source)
+    ends = {}
+    contacts = []
+    for e in sorted(pipe.graph.events, key=lambda e: e.time):
+        if HANDS in e.ids or e.kind not in (0, 3):
+            continue
+        pair = frozenset(e.ids)
+        if e.kind == 0:
+            ends[pair] = {"ids": tuple(e.ids), "start": e.time, "end": len(matches) / fps, "confidence": e.confidence}
+            contacts.append(ends[pair])
+        elif pair in ends:
+            ends.pop(pair)["end"] = e.time
+
+    names = list(clip["objects"])
+    def true_name(obj, start, end):
+        window = range(int(start * fps), int(end * fps) + 1)
+        votes = {n: sum(f < len(matches) and matches[f].get(n) == obj for f in window) for n in names}
+        best = max(votes, key=votes.get)
+        return best if votes[best] else f"unmatched {obj}"
+
+    predicted = [{**c, "pair": sorted(true_name(i, c["start"], c["end"]) for i in c["ids"])} for c in contacts]
+    truth, used = clip["contacts"], set()
+    for c in predicted:
+        c["correct"] = False
+        for i, t in enumerate(truth):
+            if i not in used and sorted((t["a"], t["b"])) == c["pair"] and c["start"] <= t["end"] + SLACK and c["end"] >= t["start"] - SLACK:
+                used.add(i)
+                c["correct"], c["delay"] = True, round(c["start"] - t["start"], 2)
+                break
+    row = {"clip": clip["clip"], "group": clip["group"], "tp": len(used), "fp": len(predicted) - len(used), "fn": len(truth) - len(used),
+           "wrong": [c for c in predicted if not c["correct"]], "missed": [t for i, t in enumerate(truth) if i not in used],
+           "delays": [c["delay"] for c in predicted if c["correct"]]}
+    if outcome:
+        last = range(len(matches) - 25, len(matches))
+        final = {n: majority(matches, n, last) for n in names if n != "hand"}
+        level = {n: pipe.graph.level(i).name if i else "MISSING" for n, i in final.items()}
+        row["final"] = level
+        row["outcome_correct"] = (all(level[n] == Level.CONTAMINATED.name for n in outcome["contaminated"])
+                                  and all(level[n] == Level.NONE.name for n in outcome["clear"]))
+    return row
+
+
+def summary(rows):
+    tp, fp, fn = (sum(r[k] for r in rows) for k in ("tp", "fp", "fn"))
+    precision, recall = tp / max(1, tp + fp), tp / max(1, tp + fn)
+    chains = [r for r in rows if "outcome_correct" in r]
+    return {"clips": len(rows), "true_contacts": tp + fn, "tp": tp, "fp": fp, "fn": fn, "precision": round(precision, 3),
+            "recall": round(recall, 3), "f1": round(2 * precision * recall / max(1e-9, precision + recall), 3),
+            "outcomes_correct": sum(r["outcome_correct"] for r in chains), "outcomes": len(chains)}
+
+
+def evaluate(job):
+    settings, split = job
+    return [run(c, settings) for c in CLIPS if c["split"] == split]
+
+
+def init(tag):
+    CLIPS.extend(load(GROUPS, tag))
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--tag", default="finetuned")
+    p.add_argument("--workers", type=int, default=4)
+    a = p.parse_args()
+    options = [dict(zip(("on", "start", "share"), v)) for v in itertools.product((1.0, 3.0, 5.0, 8.0), (0.1, 0.2, 0.3), (0.6, 0.8))]
+    with ProcessPoolExecutor(a.workers, initializer=init, initargs=(a.tag,)) as pool:
+        rows = list(pool.map(evaluate, [(o, "tune") for o in options]))
+        tuned = [summary(r) for r in rows]
+        best = max(range(len(options)), key=lambda i: (tuned[i]["f1"], tuned[i]["outcomes_correct"]))
+        test = pool.submit(evaluate, (options[best], "test")).result()
+    out = {"settings": {**asdict(ContactConfig()), **options[best]}, "tune": tuned[best], "test": summary(test),
+           "test_by_group": {g: summary([r for r in test if r["group"] == g]) for g in GROUPS},
+           "test_rows": test, "tune_problems": [r for r in rows[best] if r["fp"] or r["fn"] or not r.get("outcome_correct", True)],
+           "grid": [{"settings": o, "f1": t["f1"]} for o, t in zip(options, tuned)]}
+    (ROOT / "results").mkdir(exist_ok=True)
+    (ROOT / "results/contact.json").write_text(json.dumps(out, indent=1))
+    print("settings", options[best])
+    print("tune", tuned[best])
+    print("test", out["test"])
+    for g, t in out["test_by_group"].items():
+        print("  ", g, t)
+    for r in out["tune_problems"] + [r for r in test if r["fp"] or r["fn"] or not r.get("outcome_correct", True)]:
+        print("   problem", r["clip"], [(c["pair"], round(c["start"], 1)) for c in r["wrong"]], [(m["a"], m["b"], round(m["start"], 1)) for m in r["missed"]], r.get("final"))
+
+
+if __name__ == "__main__":
+    main()
