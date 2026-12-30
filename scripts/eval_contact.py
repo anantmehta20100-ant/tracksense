@@ -25,16 +25,25 @@ SLACK = 0.5
 CLIPS = []
 
 
+def watch(clip):
+    """Identities and outlines per frame. The contact settings do not change them, so this runs once per clip."""
+    pipe, clip["seen"], clip["matches"] = Pipeline(tuple(clip["size"])), [], []
+    for f, dets in enumerate(clip["detections"]):
+        clip["seen"].append(pipe.observe(f / clip["fps"], dets))
+        clip["matches"].append(match(clip["boxes"][f], [(t.id, t.det.box) for t in pipe.identity.visible()]))
+
+
 def run(clip, settings):
     fps = clip["fps"]
     pipe = Pipeline(tuple(clip["size"]), contact=ContactConfig(**settings))
-    outcome, matches, source = clip["outcome"], [], None
-    for f, dets in enumerate(clip["detections"]):
-        pipe.step(f / fps, dets)
-        matches.append(match(clip["boxes"][f], [(t.id, t.det.box) for t in pipe.identity.visible()]))
-        if outcome and source is None and f >= 10 and outcome["source"] in matches[-1]:
-            source = matches[-1][outcome["source"]]
-            pipe.mark_source(source)
+    if "seen" not in clip:
+        watch(clip)
+    outcome, matches, source = clip["outcome"], clip["matches"], None
+    for f, seen in enumerate(clip["seen"]):
+        pipe.connect(f / fps, *seen)
+        if outcome and source is None and f >= 10 and outcome["source"] in matches[f]:
+            source = matches[f][outcome["source"]]
+            pipe.graph.mark_source(f / fps, source)
     ends = {}
     contacts = []
     for e in sorted(pipe.graph.events, key=lambda e: e.time):
@@ -71,6 +80,10 @@ def run(clip, settings):
         final = {n: majority(matches, n, last) for n in names if n != "hand"}
         level = {n: pipe.graph.level(i).name if i else "MISSING" for n, i in final.items()}
         row["final"] = level
+        want = [level[n] for n in outcome["contaminated"]]
+        row["items"] = {"should_be_contaminated": len(want), "false_clear": want.count("NONE"), "not_found": want.count("MISSING"),
+                        "only_possible": want.count("POSSIBLE"), "should_be_clear": len(outcome["clear"]),
+                        "false_alarm": sum(level[n] in ("POSSIBLE", "CONTAMINATED") for n in outcome["clear"])}
         row["outcome_correct"] = (all(level[n] == Level.CONTAMINATED.name for n in outcome["contaminated"])
                                   and all(level[n] == Level.NONE.name for n in outcome["clear"]))
     return row
@@ -82,6 +95,7 @@ def summary(rows):
     chains = [r for r in rows if "outcome_correct" in r]
     return {"clips": len(rows), "true_contacts": tp + fn, "tp": tp, "fp": fp, "fn": fn, "precision": round(precision, 3),
             "recall": round(recall, 3), "f1": round(2 * precision * recall / max(1e-9, precision + recall), 3),
+            "items": {k: sum(r["items"][k] for r in chains) for k in (chains[0]["items"] if chains else ())},
             "outcomes_correct": sum(r["outcome_correct"] for r in chains), "outcomes": len(chains)}
 
 
@@ -94,25 +108,33 @@ def init(tag):
     CLIPS.extend(load(GROUPS, tag))
 
 
+def cost(s):
+    """Contaminated items shown as clear or lost come first, then F1, then the other wrong states."""
+    i = s["items"]
+    return i["false_clear"] + i["not_found"], -s["f1"], i["only_possible"] + i["false_alarm"]
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--tag", default="finetuned")
     p.add_argument("--workers", type=int, default=4)
     a = p.parse_args()
-    options = [dict(zip(("on", "start", "share"), v)) for v in itertools.product((1.0, 3.0, 5.0, 8.0), (0.1, 0.2, 0.3), (0.6, 0.8))]
+    shipped = asdict(ContactConfig())
+    options = [{}] + [dict(zip(("on", "start", "share"), v)) for v in itertools.product((1.0, 3.0, 5.0, 8.0), (0.1, 0.2, 0.3), (0.6, 0.7, 0.8))]
     with ProcessPoolExecutor(a.workers, initializer=init, initargs=(a.tag,)) as pool:
         rows = list(pool.map(evaluate, [(o, "tune") for o in options]))
         tuned = [summary(r) for r in rows]
-        best = max(range(len(options)), key=lambda i: (tuned[i]["f1"], tuned[i]["outcomes_correct"]))
-        test = pool.submit(evaluate, (options[best], "test")).result()
-    out = {"settings": {**asdict(ContactConfig()), **options[best]}, "tune": tuned[best], "test": summary(test),
+        best = min(range(len(options)), key=lambda i: cost(tuned[i]))
+        test = pool.submit(evaluate, ({}, "test")).result()
+    init(a.tag)
+    out = {"weights": CLIPS[0]["weights"], "shipped": shipped, "best_on_tune": {**shipped, **options[best]}, "tune": tuned[0], "test": summary(test),
            "test_by_group": {g: summary([r for r in test if r["group"] == g]) for g in GROUPS},
-           "test_rows": test, "tune_problems": [r for r in rows[best] if r["fp"] or r["fn"] or not r.get("outcome_correct", True)],
-           "grid": [{"settings": o, "f1": t["f1"]} for o, t in zip(options, tuned)]}
+           "test_rows": test, "tune_problems": [r for r in rows[0] if r["fp"] or r["fn"] or not r.get("outcome_correct", True)],
+           "grid": [{"settings": o, **{k: t[k] for k in ("precision", "recall", "f1", "items")}} for o, t in zip(options, tuned)]}
     (ROOT / "results").mkdir(exist_ok=True)
     (ROOT / "results/contact.json").write_text(json.dumps(out, indent=1))
-    print("settings", options[best])
-    print("tune", tuned[best])
+    print("best on tune", options[best], cost(tuned[best]), " shipped", cost(tuned[0]))
+    print("tune", tuned[0])
     print("test", out["test"])
     for g, t in out["test_by_group"].items():
         print("  ", g, t)

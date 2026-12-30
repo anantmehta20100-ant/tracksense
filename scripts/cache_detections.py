@@ -1,5 +1,6 @@
 """Run the detector once over every synthetic clip and store the results, so tracking can be tuned quickly."""
 import argparse
+import hashlib
 import pickle
 import sys
 import time
@@ -10,6 +11,20 @@ import cv2
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tracksense.detect import Detector  # noqa: E402
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+
+
+def openvino_copy(weights):
+    """The same network in a format that runs several times faster on a CPU."""
+    from ultralytics import YOLO
+    out = weights.with_name(f"{weights.stem}_openvino_model")
+    if not out.exists() or out.stat().st_mtime < weights.stat().st_mtime:
+        YOLO(str(weights)).export(format="openvino", imgsz=(384, 640), verbose=False)
+        out.touch()
+    return out
 
 
 def main():
@@ -25,11 +40,15 @@ def main():
         cv2.setNumThreads(1)
     out = ROOT / "data/cache" / a.tag
     out.mkdir(parents=True, exist_ok=True)
+    weights = digest(ROOT / a.weights)
     detector = Detector(ROOT / a.weights)
+    if detector.device == "cpu":
+        detector = Detector(openvino_copy(ROOT / a.weights))
     k, n = map(int, a.shard.split("/"))
     for path in sorted((ROOT / "data/scenes").rglob("*.mp4"))[k::n]:
         target = out / f"{path.stem}.pkl"
-        if target.exists():
+        made_from = {"weights": weights, "clip": digest(path)}
+        if target.exists() and pickle.loads(target.read_bytes())["made_from"] == made_from:
             continue
         capture, frames, start = cv2.VideoCapture(str(path)), [], time.time()
         while True:
@@ -38,7 +57,7 @@ def main():
                 break
             frames.append(detector(frame, looks=True))
         tmp = target.with_suffix(".part")
-        tmp.write_bytes(pickle.dumps(frames))
+        tmp.write_bytes(pickle.dumps({"made_from": made_from, "frames": frames}))
         tmp.rename(target)
         print(path.stem, len(frames), f"{(time.time() - start) / max(1, len(frames)) * 1000:.0f} ms per frame", flush=True)
 

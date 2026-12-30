@@ -1,8 +1,13 @@
 """Write RESULTS.md from the files in results/. No number in RESULTS.md is typed by hand."""
 import json
+import sys
+from dataclasses import asdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tracksense.contact import ContactConfig  # noqa: E402
+from tracksense.identity import IdentityConfig  # noqa: E402
 
 
 def read(name):
@@ -30,13 +35,19 @@ def fps_table(fps):
 
 
 def main():
-    detection, identity, contact, fps, live = map(read, ("detection.json", "identity.json", "contact.json", "fps.json", "live_check.json"))
+    detection, identity_run, contact, fps, live = map(read, ("detection.json", "identity.json", "contact.json", "fps.json", "live_check.json"))
+    identity = identity_run["attempts"]
+    weights = {detection["finetuned"]["weights"], identity_run["weights"], contact["weights"], *(r["weights"] for r in fps.values())}
+    if len(weights) != 1:
+        sys.exit(f"The result files come from different weights: {weights}. Measure again.")
+    if identity_run["shipped"] != asdict(IdentityConfig()) or contact["shipped"] != asdict(ContactConfig()):
+        sys.exit("The app settings changed after the measurement. Measure again.")
     out = ["# Results\n", "Written by `scripts/make_results.py` from the files in `results/`. Every number was measured in this rebuild. "
            "Settings were chosen on the tune half of the clips. All tables below use the test half.\n",
            "**None of these numbers were measured in a real kitchen.** That needs `live_check.py`.\n"]
 
     out += ["# Part 1: real footage and photos\n", "## Detection on real photos\n",
-            f"COCO val2017 photos, {detection['finetuned']['images']} images. Neither model was trained on them.\n",
+            f"COCO val2017, {detection['finetuned']['images']} photos. Neither model was trained on them.\n",
             "LVIS labels. A class is scored only on photos where LVIS checked it.\n", ap_table(detection, "lvis"),
             "COCO labels. Complete labels, but COCO has no plate class.\n", ap_table(detection, "coco"),
             "## Identity, contact and contamination on real video\n"]
@@ -51,25 +62,32 @@ def main():
             "## Detection on synthetic frames\n", ap_table(detection, "synthetic"), "## Identity with two identical forks\n"]
     rows = []
     for name, r in identity.items():
-        if name == "defaults":
-            continue
         t = r["test"]
         rows.append([name, r["tried"], t["id_switches"], t["id_switches_per_10"], f"{t['silent_guesses_on_ambiguous']} of {t['ambiguous']}", t["errors_per_10"],
-                     f"{t['knowable_kept']} of {t['knowable']}", f"{t['knowable_flagged_uncertain']} of {t['knowable']}"])
-    n = next(iter(identity.values()))["test"]["occlusions"]
-    out += [f"{n} occlusions in 10 test clips. Target: at most 1 switch per 10 occlusions.\n",
-            table(["Attempt", "Settings tried", "Unflagged ID switches", "Switches per 10", "Silent guesses when both were hidden", "All errors per 10",
-                   "ID kept when one was hidden", "Needlessly marked uncertain"], rows),
-            "- An unflagged ID switch means a fork came back with another ID, or none, and the app did not say it was unsure.\n"
-            "- A silent guess means both forks were hidden and no warning was given. It counts as an error even if the guess was right.\n"
-            "- Plain trackers have no way to say they are unsure, so every case with both forks hidden counts against them.\n"]
+                     f"{t['knowable_kept']} of {t['knowable']}", t["knowable_needlessly_uncertain"], t["knowable_changed_with_warning"]])
+    t = identity["App as shipped"]["test"]
+    out += [f"{t['occlusions']} occlusions in {t['clips']} test clips. In {t['ambiguous']} of them both forks were hidden, so nobody could know which is which. "
+            "Target: at most 1 switch per 10 occlusions.\n",
+            f"**The app as shipped: {t['id_switches_per_10']} switches per 10 occlusions. The target is {'met' if t['id_switches_per_10'] <= 1 else 'missed'}.**\n",
+            table(["Attempt", "Settings tried", "ID switches without warning", "Switches per 10", "No warning when both were hidden", "All errors per 10",
+                   "ID kept, no warning", "Needless warning", "ID changed, with warning"], rows),
+            "- The last three columns cover the occlusions where only one fork was hidden.\n"
+            "- An ID switch means a fork came back with another ID, or none, and no warning named it. Switches outside occlusions count too.\n"
+            "- All errors adds the cases where both forks were hidden and the app did not warn about both, even if the IDs were right by luck.\n"
+            "- Plain trackers cannot warn, so every case with both forks hidden counts against them. Compare the switches for a like for like view.\n"]
     t = contact["test"]
+    i = t["items"]
     out += ["## Contact\n", f"{t['clips']} test clips with {t['true_contacts']} true contacts, through the full pipeline from pixels.\n",
             table(["Group", "Clips", "True contacts", "Correct", "False", "Missed", "Precision", "Recall", "F1"],
                   [[g, r["clips"], r["true_contacts"], r["tp"], r["fp"], r["fn"], *(("-",) * 3 if not r["true_contacts"] else (r["precision"], r["recall"], r["f1"]))]
                    for g, r in [*contact["test_by_group"].items(), ("**all**", t)]]),
             f"A GRU was to be added only below F1 0.85. F1 is {t['f1']}, so " + ("none was added.\n" if t["f1"] >= 0.85 else "see DECISIONS.md.\n"),
-            "## Contamination outcome\n", f"Final states fully correct in {t['outcomes_correct']} of {t['outcomes']} test clips that have a source.\n"]
+            "## Contamination outcome\n", f"Final states fully correct in {t['outcomes_correct']} of {t['outcomes']} test clips that have a source.\n",
+            table(["Final state of each item", "Count"], [
+                ["Contaminated, but shown as \"No contact seen\" (the worst error)", f"{i['false_clear']} of {i['should_be_contaminated']}"],
+                ["Contaminated, but lost", f"{i['not_found']} of {i['should_be_contaminated']}"],
+                ["Contaminated, shown only as \"Possibly contaminated\"", f"{i['only_possible']} of {i['should_be_contaminated']}"],
+                ["Not contaminated, but marked", f"{i['false_alarm']} of {i['should_be_clear']}"]])]
 
     out += ["# Part 3: speed\n", "Full pipeline from decoding to the drawn frame, on a synthetic 1280x720 clip.\n", fps_table(fps)]
     if not any("NVIDIA" in d for d in fps):

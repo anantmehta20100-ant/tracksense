@@ -9,6 +9,7 @@ are ignored. The fine tuned model saw other scenes from the same renderer, so it
 Writes results/detection.json.
 """
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -28,6 +29,10 @@ from tracksense.classes import COCO_IDS, OBJECTS  # noqa: E402
 
 RAW = ROOT / "data/raw"
 IOUS = np.arange(0.5, 0.96, 0.05)
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
 
 
 def load_truth():
@@ -162,10 +167,8 @@ def main():
     truth = load_truth()
     images = sorted(set().union(*(t[0] for t in truth["lvis"].values()))
                     | {i for t in truth["coco"].values() for i in t[2]})
-    # A fixed sample of images with none of the classes keeps false positives in the COCO table.
-    rest = sorted(set().union(*(t[0] for t in truth["coco"].values())) - set(images))
-    images += rest[::4]
-    truth["coco"] = {n: (t[0] & set(images), *t[1:]) for n, t in truth["coco"].items()}
+    # Photos without any of the classes stay in, because that is where false detections show.
+    images += sorted(set().union(*(t[0] for t in truth["coco"].values())) - set(images))
     frames, rendered = load_synthetic()
     path = ROOT / "results/detection.json"
     path.parent.mkdir(exist_ok=True)
@@ -173,7 +176,7 @@ def main():
     for spec in a.models:
         name, weights = spec.split("=")
         dets = detect(weights, images)
-        out[name] = {"weights": weights, "images": len(images)}
+        out[name] = {"weights": digest(ROOT / weights), "file": weights, "images": len(images)}
         for source, classes in truth.items():
             out[name][source] = table_of(dets, classes)
         out[name]["synthetic"] = table_of(detect_frames(weights, frames), rendered)

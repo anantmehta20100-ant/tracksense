@@ -10,7 +10,8 @@ import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+from cache_detections import digest  # noqa: E402
 from tracksense.detect import Detector  # noqa: E402
 from tracksense.draw import annotate  # noqa: E402
 from tracksense.pipeline import Pipeline  # noqa: E402
@@ -40,7 +41,7 @@ def main():
             parts[k].append(v * 1000)
         stamps.append(t3)
     total = np.diff(stamps)[10:]
-    row = {"device": detector.label, "machine": platform.system(), "size": list(pipe.size), "frames": len(total),
+    row = {"device": detector.label, "weights": digest(ROOT / a.weights), "machine": platform.system(), "size": list(pipe.size), "frames": len(total),
            "fps": round(float(1 / total.mean()), 1), "ms_p95": round(float(np.percentile(total, 95) * 1000), 1),
            **{f"{k}_ms": round(float(np.median(v[10:])), 1) for k, v in parts.items()}}
     path = ROOT / "results/fps.json"

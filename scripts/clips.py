@@ -13,15 +13,19 @@ import numpy as np  # noqa: E402
 
 
 def load(groups, tag="finetuned"):
-    clips = []
+    """All clips of the groups with their cached detections. Missing or mixed caches are an error, never a smaller test."""
+    clips, weights = [], set()
     for group in groups:
         for path in sorted((ROOT / "data/scenes" / group).glob("*.json")):
-            cache = ROOT / "data/cache" / tag / f"{path.stem}.pkl"
-            if cache.exists():
-                clip = json.loads(path.read_text())
-                clip["detections"] = pickle.loads(cache.read_bytes())
-                clip["boxes"] = [{o["id"]: np.array(o["box"], float) for o in f if o["box"] and o["visible"] > 0.3} for f in clip["frames"]]
-                clips.append(clip)
+            cache = pickle.loads((ROOT / "data/cache" / tag / f"{path.stem}.pkl").read_bytes())
+            weights.add(cache["made_from"]["weights"])
+            clip = json.loads(path.read_text())
+            clip["detections"], clip["weights"] = cache["frames"], cache["made_from"]["weights"]
+            assert len(clip["detections"]) == len(clip["frames"]), f"{path.stem}: cache does not fit the clip"
+            clip["boxes"] = [{o["id"]: np.array(o["box"], float) for o in f if o["box"] and o["visible"] > 0.3} for f in clip["frames"]]
+            clips.append(clip)
+    if len(weights) != 1:
+        raise SystemExit(f"Expected detections from one model, found {len(weights)}. Run scripts/cache_detections.py.")
     return clips
 
 

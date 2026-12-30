@@ -24,19 +24,28 @@ class Pipeline:
         self.time = 0.0
 
     def step(self, time, detections):
-        self.time = time
-        for ids in self.identity.step(time, detections):
-            # Nobody knows any more which of them was touching what. Contacts that go on are found again at once.
-            for a, b in self.contact.forget(ids):
-                self.graph.contact_end(time - 1e-6, a, b)
-            self.graph.identity_lost(time, ids)
+        self.connect(time, *self.observe(time, detections))
+
+    def observe(self, time, detections):
+        """Who is where. Does not depend on contacts."""
+        lost = self.identity.step(time, detections)
         shapes = {t.id: ([t.det.polygon], t.det.confidence) for t in self.identity.visible() if t.time == time}
         hands = [d for d in detections if GROUP[d.cls] == 2 and d.confidence >= 0.35]
         assumed = self._stacked(time)
         if hands:
             shapes[HANDS] = ([h.polygon for h in hands], max(h.confidence for h in hands))
             assumed += [(HANDS, t.id) for t in self.identity.under_hand()]
-        started, ended = self.contact.step(time, shapes, assumed, [t.id for t in self.identity.veiled()])
+        return lost, shapes, assumed, [t.id for t in self.identity.veiled()]
+
+    def connect(self, time, lost, shapes, assumed, veiled):
+        """Who touches whom, and what that spreads."""
+        self.time = time
+        for ids in lost:
+            # Nobody knows any more which of them was touching what. Contacts that go on are found again at once.
+            for a, b in self.contact.forget(ids):
+                self.graph.contact_end(time - 1e-6, a, b)
+            self.graph.identity_lost(time, ids)
+        started, ended = self.contact.step(time, shapes, assumed, veiled)
         for a, b, start, confidence in started:
             self.graph.contact_start(start, a, b, confidence)
         for a, b, end in ended:
