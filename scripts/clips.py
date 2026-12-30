@@ -21,6 +21,7 @@ def load(groups, tag="finetuned"):
             weights.add(cache["made_from"]["weights"])
             clip = json.loads(path.read_text())
             clip["detections"], clip["weights"] = cache["frames"], cache["made_from"]["weights"]
+            clip["learned"] = cache["learned"]
             assert len(clip["detections"]) == len(clip["frames"]), f"{path.stem}: cache does not fit the clip"
             clip["boxes"] = [{o["id"]: np.array(o["box"], float) for o in f if o["box"] and o["visible"] > 0.3} for f in clip["frames"]]
             clips.append(clip)

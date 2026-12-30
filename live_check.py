@@ -125,7 +125,7 @@ def main():
     history = json.loads(path.read_text()) if path.exists() else []
     path.write_text(json.dumps([*history, result], indent=1))
     print(json.dumps(result, indent=1))
-    print(f"\nSaved to {path}. Copy these numbers into the real footage table in RESULTS.md.")
+    print(f"\nSaved to {path}. Run scripts/make_results.py to add these numbers to RESULTS.md.")
     print("A good result here still does not show that food or an object is safe.")
 
 

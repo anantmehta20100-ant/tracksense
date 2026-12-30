@@ -1,4 +1,4 @@
-const MARKS = { source: 'stroke-accent', contaminated: 'stroke-accent', possible: 'stroke-ink', uncertain: 'stroke-ink' }
+const MARKS = { source: 'stroke-accent', contaminated: 'stroke-accent', possible: 'stroke-ink', uncertain: 'stroke-ink', gap: 'stroke-ink' }
 
 export default function Timeline({ time, duration, events }) {
   const at = (t) => `${Math.min(100, (t / duration) * 100)}%`

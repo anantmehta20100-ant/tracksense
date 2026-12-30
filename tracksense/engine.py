@@ -79,7 +79,7 @@ class Engine:
     def reset(self):
         with self.lock:
             if self.pipeline:
-                self.pipeline.graph.reset(self.pipeline.time)
+                self.pipeline.reset()
                 self._draw()
 
     def set_hands(self, enabled):
@@ -187,7 +187,7 @@ class Engine:
             self.input = source
             if resume:
                 self.offset = self.pipeline.time + RETRY
-                self.pipeline.view_interrupted()
+                self.pipeline.view_interrupted(self.offset)
                 self.pipeline.time = self.offset
             else:
                 self.pipeline = Pipeline((w, h), self.hands)
@@ -204,7 +204,7 @@ class Engine:
         with self.lock:
             t += self.offset
             if self.input.live and t - self.pipeline.time > GAP and self.version:
-                self.pipeline.view_interrupted()
+                self.pipeline.view_interrupted(t)
             for i in range(repeat):
                 self.pipeline.step(t - (repeat - 1 - i) * 0.04, dets)
             self.frame = frame

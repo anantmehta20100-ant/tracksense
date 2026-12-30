@@ -1,0 +1,21 @@
+{
+ "first_seed": 0,
+ "groups": {
+  "one hand": {
+   "scenes": 100,
+   "right": 79,
+   "warned": 21
+  },
+  "two hands": {
+   "scenes": 100,
+   "right": 55,
+   "warned": 44,
+   "skipped": 1
+  },
+  "one hand, 5% of detections missing": {
+   "scenes": 100,
+   "right": 72,
+   "warned": 28
+  }
+ }
+}

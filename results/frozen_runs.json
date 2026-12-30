@@ -1,0 +1,89 @@
+[
+ {
+  "round": 1,
+  "split": "test",
+  "commit": "a48fa5c",
+  "weights": "1093f6ffe0fcc9ef",
+  "contact": {
+   "clips": 17,
+   "true_contacts": 19,
+   "tp": 19,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "items": {
+    "should_be_contaminated": 24,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 4,
+    "should_be_clear": 18,
+    "false_alarm": 0
+   },
+   "outcomes_correct": 5,
+   "outcomes": 7
+  },
+  "identity": {
+   "clips": 10,
+   "occlusions": 50,
+   "knowable": 23,
+   "ambiguous": 27,
+   "id_switches": 0,
+   "id_switches_per_10": 0.0,
+   "of_which_outside_occlusions": 0,
+   "silent_guesses_on_ambiguous": 0,
+   "errors": 0,
+   "errors_per_10": 0.0,
+   "knowable_kept": 16,
+   "knowable_needlessly_uncertain": 7,
+   "knowable_changed_with_warning": 0,
+   "id_missing_after": 0
+  },
+  "after": "In two clips a fork and a plate ended only as possibly contaminated. Two rules were added to the tracker."
+ },
+ {
+  "round": 2,
+  "split": "second",
+  "commit": "d1cb29f",
+  "weights": "1093f6ffe0fcc9ef",
+  "contact": {
+   "clips": 25,
+   "true_contacts": 40,
+   "tp": 40,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "items": {
+    "should_be_contaminated": 50,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 2,
+    "should_be_clear": 40,
+    "false_alarm": 0
+   },
+   "outcomes_correct": 14,
+   "outcomes": 15
+  },
+  "identity": {
+   "clips": 10,
+   "occlusions": 50,
+   "knowable": 18,
+   "ambiguous": 32,
+   "id_switches": 0,
+   "id_switches_per_10": 0.0,
+   "of_which_outside_occlusions": 0,
+   "silent_guesses_on_ambiguous": 0,
+   "errors": 0,
+   "errors_per_10": 0.0,
+   "knowable_kept": 14,
+   "knowable_needlessly_uncertain": 3,
+   "knowable_changed_with_warning": 1,
+   "changed_warned_or_not": 15,
+   "id_missing_after": 0
+  },
+  "after": "One clip ended too cautiously, which was accepted. A review with scripted scenes then found cases where the source came back as a new item with no contact seen. The tracker was reworked."
+ }
+]

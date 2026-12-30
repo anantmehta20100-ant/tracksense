@@ -9,3 +9,4 @@ lap==0.5.14
 pycocotools==2.0.11
 requests
 pytest==9.2.0
+pillow==13.0.0

@@ -46,10 +46,15 @@ $built = Get-Item "frontend/dist/index.html" -ErrorAction SilentlyContinue
 $newest = Get-ChildItem "frontend/src", "frontend/index.html", "frontend/package.json" -Recurse -File |
     Sort-Object LastWriteTime | Select-Object -Last 1
 if (-not $built -or $built.LastWriteTime -lt $newest.LastWriteTime) {
-    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { throw "Node.js was not found. Install it from nodejs.org, then run this again." }
+    $npm = if ($windows) { "npm.cmd" } else { "npm" }       # some versions of npm.ps1 mangle their arguments
+    if (-not (Get-Command $npm -ErrorAction SilentlyContinue)) { throw "Node.js was not found. Install it from nodejs.org, then run this again." }
+    $node = [version]((& node --version).TrimStart("v") -replace "-.*")
+    if ($node -lt [version]"20.19.0" -or ($node.Major -eq 21) -or ($node.Major -eq 22 -and $node.Minor -lt 12)) {
+        throw "Node.js $node is too old. Install version 22.12 or newer from nodejs.org, then run this again."
+    }
     Write-Host "Building the frontend"
     Push-Location frontend
-    try { Run "npm" @("ci", "--no-audit", "--no-fund"); Run "npm" @("run", "build") } finally { Pop-Location }
+    try { Run $npm @("ci", "--no-audit", "--no-fund"); Run $npm @("run", "build") } finally { Pop-Location }
 }
 
 if ($Test) { Run $python @("-m", "pytest", "-q"); return }

@@ -9,7 +9,7 @@ A fixed camera looks straight down at a kitchen counter. TrackSense follows cutl
 
 ## Start
 
-You need Windows, Python 3.12, Node.js 20 or newer, and an NVIDIA GPU with a current driver. It also runs on the CPU, slowly.
+You need Windows, Python 3.12, Node.js 22.12 or newer, and an NVIDIA GPU with a current driver. It also runs on the CPU, slowly.
 
 ```powershell
 .\run.ps1 -Demo

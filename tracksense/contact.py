@@ -52,7 +52,7 @@ class Pair:
     apart_since: float | None = None
     active: bool = False
     seen: tuple = (0, 0.0)          # step number and time of the last observation
-    outlines: tuple | None = None   # both outlines when they were last near
+    outlines: dict | None = None    # both outlines when they were last near
 
 
 class ContactDetector:
@@ -65,6 +65,19 @@ class ContactDetector:
         """Drop everything about these objects. Returns the pairs that were in contact."""
         gone = [p for p in self.pairs if set(p) & set(ids)]
         return [p for p in gone if self.pairs.pop(p).active]
+
+    def rename(self, old, new):
+        """Something without an ID got one, so its contacts go on under the new name. Older ones of the new name end."""
+        ended = []
+        for pair in [p for p in self.pairs if old in p]:
+            state = self.pairs.pop(pair)
+            other = pair[0] if pair[1] == old else pair[1]
+            if other != new:
+                key = tuple(sorted((new, other)))
+                if key in self.pairs and self.pairs[key].active:
+                    ended.append(key)
+                self.pairs[key] = state
+        return ended
 
     def step(self, time, shapes, assumed=(), veiled=()):
         """shapes = {id: ([polygons], confidence)} for objects seen now. Returns (started, ended).
@@ -102,7 +115,7 @@ class ContactDetector:
             pair.near, pair.apart_since = [], None
         pair.seen = self.steps, time
         if gap <= c.on and a in shapes and b in shapes:
-            pair.outlines = shapes[a][0], shapes[b][0]
+            pair.outlines = {a: shapes[a][0], b: shapes[b][0]}
         if pair.active:
             if gap <= c.off or ({a, b} & set(veiled) and self._unmoved(pair, a, b, shapes)):
                 pair.apart_since = None
@@ -133,8 +146,10 @@ class ContactDetector:
         """True when both outlines still lie inside the ones from the last touch, so they only look smaller."""
         if HANDS in (a, b) or pair.outlines is None or a not in shapes or b not in shapes:
             return False
-        for now, then in zip((a, b), pair.outlines):
-            new, old = raster(shapes[now][0], self.size, 1 / 8), raster(then, self.size, 1 / 8)
+        for obj in (a, b):
+            if obj not in pair.outlines:
+                return False
+            new, old = raster(shapes[obj][0], self.size, 1 / 8), raster(pair.outlines[obj], self.size, 1 / 8)
             if (new & cv2.dilate(old, np.ones((3, 3), np.uint8))).sum() < 0.95 * new.sum():
                 return False
         return True

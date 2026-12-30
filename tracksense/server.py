@@ -1,6 +1,7 @@
 """Flask API, annotated video stream and the built frontend. Listens on this computer only."""
 import argparse
 import logging
+import mimetypes
 import re
 import socket
 import sys
@@ -17,6 +18,8 @@ from .video import SUFFIXES, find_cameras
 
 ROOT = Path(__file__).resolve().parents[1]
 VIDEO_DIRS = [ROOT / "videos", ROOT / "data/uploads", ROOT / "data/scenes"]
+mimetypes.add_type("text/javascript", ".js")     # the Windows registry sometimes says text/plain, and browsers then refuse it
+mimetypes.add_type("text/css", ".css")
 LOCAL = {"localhost", "127.0.0.1", "::1"}
 
 

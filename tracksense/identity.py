@@ -73,6 +73,10 @@ class Track:
     calm: int = 0               # frames in a row that it was seen in place with no hand on it
     recent: deque = field(default_factory=lambda: deque(maxlen=12))
     path: deque = field(default_factory=lambda: deque(maxlen=5))    # its last sightings
+    grips: deque = field(default_factory=lambda: deque(maxlen=5))   # the hand that held it in each of them, if any
+    home: np.ndarray | None = None                      # its box since it came to rest, and for how many sightings
+    rest: int = 0
+    anchor: tuple | None = None                         # the last place where it really rested, and until which step
     since: Counter = field(default_factory=Counter)     # classes seen since the ID was assigned
     expected: str = ""
     others: list = field(default_factory=list)          # what else it could have been at that moment
@@ -82,6 +86,7 @@ class Track:
 class Candidate:
     det: Detection
     hits: int = 0
+    seen: int = 0                                       # step of the last sighting
     age: int = 0
     votes: Counter = field(default_factory=Counter)
     confidence: float = 0.0
@@ -97,9 +102,19 @@ class Candidate:
 
 @dataclass
 class Trail:
+    """Where a second object could still be that was hidden together with the one that came back."""
     track: Track
     reach: np.ndarray
     until: float
+    origin: np.ndarray          # the place where the object went missing, unless it came back right there
+    anywhere: bool = False      # it was out of view, so it may be another object that came back
+
+
+@dataclass
+class Knot:
+    """Two look alikes so close together that ByteTrack may swap them."""
+    places: dict                # where each one lay still before they met, or None if it was moving
+    broken: bool = False        # one of them was not seen for a moment
 
 
 class ByteBoxes:
@@ -135,6 +150,10 @@ def spread_by_hands(reach, hands):
     return False
 
 
+def provisional(key):
+    return f"?{key[0]}-{key[1]}"
+
+
 def holding(spot, hands):
     """The hand regions that touch a spot."""
     if not (spot & hands).any():
@@ -157,7 +176,8 @@ class IdentityTracker:
         args = SimpleNamespace(track_high_thresh=c.high, track_low_thresh=c.low, new_track_thresh=c.high,
                                track_buffer=c.buffer, match_thresh=c.match, fuse_score=True)
         self.byte = {0: BYTETracker(args), 1: BYTETracker(args)}
-        self.link, self.waiting, self.trails, self.doubts = {}, {}, [], []
+        self.link, self.waiting, self.trails, self.doubts, self.knots = {}, {}, [], [], {}
+        self.steps, self.named, self.faded, self.expired = 0, [], {}, []
 
     def interrupted(self):
         """The view was gone for a while. Everything may have been moved, so nothing continues by position alone."""
@@ -186,6 +206,7 @@ class IdentityTracker:
         self.hands = near_hands = grow(raster([d.polygon for d in detections if GROUP[d.cls] == 2], self.size, SCALE), c.hand_margin)
         self.lately.append(self.hands)
         self.previous, live = self.last, {}
+        self.steps, self.named = self.steps + 1, []
         for group, tracker in self.byte.items():
             dets = [d for d in detections if GROUP[d.cls] == group]
             for row in tracker.update(ByteBoxes(dets, c.pad)):
@@ -203,30 +224,95 @@ class IdentityTracker:
                 self._see(track, det, time)
                 continue
             w = self.waiting.setdefault(key, Candidate(det))
-            w.det, w.hits = det, w.hits + 1
+            w.det, w.hits, w.seen = det, w.hits + 1, self.steps
             w.votes[det.cls] += det.confidence
             w.confidence += det.confidence
             if w.first is None or box_iou(w.first, det.box) < 0.6:
                 w.first, w.rest = det.box, 0
             w.rest += 1
 
+        self._chain()
         known = {(g, t.track_id) for g, b in self.byte.items() for t in (*b.tracked_stracks, *b.lost_stracks)}
         for key in [k for k in self.link if k not in known]:
             self.link.pop(key).visible = False
         for key in list(self.waiting):
             self.waiting[key].age += 1
             if key not in known:
-                del self.waiting[key]
+                self.faded[key] = self.waiting.pop(key), time
+        self.expired = [k for k, (_, since) in self.faded.items() if time - since > 1.0]
+        for key in self.expired:
+            del self.faded[key]
         for t in self.tracks.values():
             if t.time < time:
                 self._follow_hands(t, near_hands)
         self.trails = [t for t in self.trails if t.until > time]
         for t in self.trails:
             spread_by_hands(t.reach, near_hands)
+            if (t.origin & near_hands).any():
+                t.until = max(t.until, time + c.trail_seconds)
         self.last = time
         lost = self._resolve(time, live, near_hands) + self.doubts
+        lost += self._untie(time, lost)
         self.doubts = []
         return [list(ids) for ids in dict.fromkeys(tuple(sorted(set(ids))) for ids in lost)]
+
+    def _chain(self):
+        """A fast item without an ID yet breaks into several short tracks. What the last one touched goes on to the next."""
+        for key, w in list(self.waiting.items()):
+            if w.hits != 1 or w.seen != self.steps:
+                continue
+            for old, o in [*self.waiting.items(), *((k, c) for k, (c, _) in self.faded.items())]:
+                gap = self.steps - o.seen
+                far = np.hypot(*(w.det.center - o.det.center)) / max(w.det.diagonal, o.det.diagonal)
+                if gap > 0 and key[0] == old[0] and far < 1.5 * max(1, gap / 5):
+                    self.named.append((provisional(old), provisional(key)))
+                    w.past.update(o.past)
+                    self.waiting.pop(old, None)
+                    self.faded.pop(old, None)
+
+    def candidates(self):
+        """Things seen now that have no ID yet."""
+        return {provisional(k): w.det for k, w in self.waiting.items() if w.seen == self.steps}
+
+    def _untie(self, time, lost):
+        """When two look alikes met and part again, the one that lay still must still lie there. Otherwise they may be swapped."""
+        c, out = self.cfg, []
+        if not c.hold:
+            return out
+        for ids in lost:
+            for pair in [p for p in self.knots if p <= set(ids)]:
+                del self.knots[pair]
+        tracks = [t for t in self.tracks.values() if t.time == time or self.knots or t.visible]
+        for i, a in enumerate(tracks):
+            for b in tracks[i + 1:]:
+                pair = frozenset((a.id, b.id))
+                knot = self.knots.get(pair)
+                seen = a.time == time and b.time == time
+                if knot is None and not (GROUP[a.cls] == GROUP[b.cls] and (a.time == time or b.time == time) and classes(a.votes) & classes(b.votes)):
+                    continue
+                near = self._close(a, b)
+                if knot is None:
+                    if near:
+                        self.knots[pair] = Knot({t.id: t.anchor[0] if t.anchor and self.steps - t.anchor[1] <= 12 else None for t in (a, b)}, not seen)
+                    continue
+                knot.broken |= not seen
+                if not seen or (near and min(a.rest, b.rest) < c.settle_frames):
+                    continue
+                del self.knots[pair]
+                if self._maybe_swapped(knot, a, b):
+                    out.append([a.id, b.id])
+        return out
+
+    def _close(self, a, b):
+        pa, pb = self.cfg.pad * a.size / 2, self.cfg.pad * b.size / 2
+        return bool((a.det.box[:2] - pa < b.det.box[2:] + pb).all() and (b.det.box[:2] - pb < a.det.box[2:] + pa).all())
+
+    def _maybe_swapped(self, knot, a, b):
+        at = lambda t, box: np.hypot(*(t.det.center - (box[:2] + box[2:]) / 2)) < self.cfg.still * max(t.size, 1.0)
+        still = [(t, o, knot.places[t.id]) for t, o in ((a, b), (b, a)) if knot.places[t.id] is not None]
+        if any(at(t, box) for t, _, box in still):
+            return False
+        return knot.broken or any(at(o, box) for _, o, box in still)
 
     def _mistrust(self, track, det, gone):
         """ByteTrack goes by position. Do not follow it onto something that may be another object."""
@@ -243,13 +329,20 @@ class IdentityTracker:
         return False
 
     def _see(self, track, det, time):
-        still = track.time == self.previous and box_iou(track.det.box, det.box) > 0.5 and not self._touches_hand(det, self.hands)
+        touched = self._touches_hand(det, self.hands)
+        still = track.time == self.previous and box_iou(track.det.box, det.box) > 0.5 and not touched
         track.calm = track.calm + 1 if still else 0
         track.det, track.time, track.visible = det, time, True
         track.votes[det.cls] += det.confidence
         track.recent.append(det.cls)
         track.path.append(det)
-        track.size = max(track.size * 0.98, det.diagonal)
+        track.grips.append(self._grip(track, det))
+        if track.home is None or box_iou(track.home, det.box) < 0.6:
+            track.home, track.rest = det.box, 0
+        track.rest += 1
+        if track.rest >= 5:
+            track.anchor = track.home, self.steps
+        track.size = max(track.size * (1.0 if touched else 0.98), det.diagonal)     # a hand hides a part of it
         track.reach, track.covered, track.outside = None, 0.0, False
         if det.look is not None:
             track.look = det.look if track.look is None else 0.9 * track.look + 0.1 * det.look
@@ -263,11 +356,22 @@ class IdentityTracker:
             elif n > 90:
                 track.others = []
 
+    def _grip(self, track, det):
+        """When only a part of an item is outlined and a hand is where the rest should be, that hand holds it."""
+        unseen = track.size - det.diagonal
+        if unseen <= 0.15 * track.size:
+            return None
+        grip = holding(grow(raster([det.polygon], self.size, SCALE), int(unseen * SCALE)), self.hands)
+        return grip if grip.any() else None
+
     def _follow_hands(self, track, near_hands):
         """Grow the area where a missing object could be by everything the hand on top of it covers."""
         own = raster([track.det.polygon], self.size, SCALE)
         if track.reach is None:
             track.reach = grow(own, 1)
+            for grip in track.grips:
+                if grip is not None:
+                    track.reach, track.covered = track.reach | grip, self.cfg.covered
             if track.before and track.time - track.returned < self.cfg.settle_seconds:
                 track.reach |= track.before[0]
                 track.covered = track.before[1]
@@ -283,13 +387,15 @@ class IdentityTracker:
     def _away(self, track, det):
         return float(np.hypot(*(det.center - track.det.center)) / max(track.size, 1.0))
 
-    def _can_reach(self, track, det):
+    def _can_reach(self, track, det, strict=False):
         in_place = self._away(track, det) < self.cfg.near
         if in_place or track.reach is None or track.covered < self.cfg.covered:
             return in_place
         spot = raster([det.polygon], self.size, SCALE)
         if float((spot & track.reach).sum()) > self.cfg.overlap * max(1, spot.sum()):
             return True
+        if strict:
+            return False
         # Held at the fingertips, an item sticks out where the hand has never been. What counts is that it is the same hand.
         # The detector may outline only a part of it, so the rest of its known length may bridge the way to the hand.
         unseen = max(0.0, track.size - det.diagonal)
@@ -309,6 +415,8 @@ class IdentityTracker:
             w.past.update({t.id: t for t in found})
             alike = [t for t in found if classes(t.votes) & classes(w.votes)]
             unclear = found and (not alike or len({main_class(t.votes) for t in found}) > 1)
+            # Whatever it is called now, something that lies exactly where an item went missing may well be that item.
+            alike = alike or [t for t in found if self._away(t, w.det) < c.still]
             solid = w.solid and w.hits >= c.solid_frames and w.confidence / w.hits >= c.birth_confidence
             if unclear and not solid and w.age < 2 * c.settle_frames:
                 continue
@@ -341,6 +449,9 @@ class IdentityTracker:
                     track, rivals = self._by_look(self.waiting[key].det, track, rivals)
                 if track.time == time:
                     continue
+                if len(rivals) == 1 and not self._can_reach(track, self.waiting[key].det, strict=True):
+                    # Only the hand suggests this one. Any other missing look alike may be in that hand too.
+                    rivals = [track, *(t for t in hidden if t is not track and t.time < time and classes(t.votes) & classes(track.votes))]
                 if len(rivals) > 1:
                     lost.append([t.id for t in rivals])
                 self._attach(key, track, time, [t for t in self.waiting[key].past.values() if t is not track], main_class(track.votes))
@@ -374,10 +485,13 @@ class IdentityTracker:
         spot = raster([w.det.polygon], self.size, SCALE)
         still_missing = [t for t in hidden if t.time < time and GROUP[t.cls] == GROUP[cls]]
         suspects = [t for t in still_missing if classes(t.votes) & set(w.votes)]
-        suspects += [t for t in w.past.values() if classes(t.votes) & classes(w.votes)]
-        suspects += [t.track for t in self.trails if classes(t.track.votes) & classes(w.votes) and (t.reach & spot).any()]
+        suspects += w.past.values()
+        suspects += [t.track for t in self.trails if classes(t.track.votes) & classes(w.votes) and (t.anywhere or (t.reach & spot).any())]
         if w.origin:
             suspects.append(w.origin)
+        # A neighbour that a suspect got entangled with may carry the wrong ID too.
+        names = {t.id for t in suspects}
+        suspects += [self.tracks[i] for pair, knot in self.knots.items() if knot.broken and pair & names for i in pair - names]
         self.count[cls] += 1
         track = Track(f"{cls}-{self.count[cls]}", cls, w.det, time)
         self.tracks[track.id] = track
@@ -389,6 +503,7 @@ class IdentityTracker:
             return track, rivals
         scored = sorted(((float(1 - det.look @ t.look), t.id, t) for t in rivals))
         if scored[1][0] - scored[0][0] > self.cfg.look_margin:
+            self.knots = {p: k for p, k in self.knots.items() if track.id not in p}
             return scored[0][2], [scored[0][2]]
         return track, rivals
 
@@ -399,7 +514,14 @@ class IdentityTracker:
         if track.reach is not None:
             track.before, track.returned = (track.reach, track.covered), time
             if track.covered >= self.cfg.covered:
-                self.trails.append(Trail(track, track.reach.copy(), time + self.cfg.trail_seconds))
+                own = raster([track.det.polygon], self.size, SCALE)
+                back = self._away(track, w.det) < self.cfg.still
+                replaced = track.outside and (not back or time - track.time > self.cfg.settle_seconds)
+                self.trails.append(Trail(track, track.reach.copy(), np.inf if replaced else time + self.cfg.trail_seconds,
+                                         np.zeros_like(own) if back else own, replaced))
+        self.named.append((provisional(key), track.id))
         track.path.clear()
+        track.grips.clear()
+        track.home, track.rest = w.first, w.rest
         track.others, track.expected, track.since = others, expected, Counter()
         self._see(track, w.det, time)

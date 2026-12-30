@@ -12,7 +12,7 @@ import itertools
 import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,7 +25,15 @@ from tracksense.detect import GROUP  # noqa: E402
 from tracksense.identity import ByteBoxes, IdentityConfig, IdentityTracker  # noqa: E402
 
 CLIPS = []
+SPLITS = ("test", "second", "final")
 SKIP, WINDOW = 8, 20       # clear frames after an occlusion: skipped, then used to read the new IDs
+
+
+def seen(clip, learned):
+    """The detections of a clip, with learned ReID features in place of the colour histograms if asked."""
+    if not learned:
+        return clip["detections"]
+    return [[replace(d, look=v) for d, v in zip(dets, looks)] for dets, looks in zip(clip["detections"], clip["learned"])]
 
 
 def run_plain(clip, kind, settings):
@@ -34,10 +42,12 @@ def run_plain(clip, kind, settings):
     from ultralytics.trackers.byte_tracker import BYTETracker
     base = dict(track_high_thresh=0.25, track_low_thresh=0.1, new_track_thresh=0.25, track_buffer=30, match_thresh=0.8,
                 fuse_score=True, gmc_method="none", proximity_thresh=0.5, appearance_thresh=0.8, with_reid=False, model="auto")
+    settings = dict(settings)
+    learned = settings.pop("learned", False)
     args = SimpleNamespace(**{**base, **settings})
     tracker = (BYTETracker if kind == "bytetrack" else BOTSORT)(args)
     frames = []
-    for dets in clip["detections"]:
+    for dets in seen(clip, learned):
         dets = [d for d in dets if GROUP[d.cls] == 0]
         feats = np.array([d.look for d in dets], np.float32) if args.with_reid and dets else None
         rows = tracker.update(ByteBoxes(dets), np.zeros((720, 1280, 3), np.uint8), feats)
@@ -46,9 +56,11 @@ def run_plain(clip, kind, settings):
 
 
 def run_ours(clip, settings):
+    settings = dict(settings)
+    dets_of = seen(clip, settings.pop("learned", False))
     tracker = IdentityTracker(config=IdentityConfig(**settings))
     frames, flags = [], []
-    for f, dets in enumerate(clip["detections"]):
+    for f, dets in enumerate(dets_of):
         for ids in tracker.step(f / clip["fps"], dets):
             flags.append((f, set(ids)))
         frames.append([(t.id, t.det.box) for t in tracker.visible() if GROUP[t.cls] == 0])
@@ -147,31 +159,35 @@ def main():
     track = grid(track_buffer=[30, 90, 300], match_thresh=[0.7, 0.8, 0.95], track_high_thresh=[0.25, 0.45])
     track = [{**t, "new_track_thresh": t["track_high_thresh"]} for t in track]
     hold = [{}] + grid(high=[0.2, 0.25, 0.3, 0.45], buffer=[4, 8], near=[0.3, 0.45], covered=[0.02, 0.1], settle_frames=[10, 20])
+    reid = lambda learned, limits: [{**t, "with_reid": True, "appearance_thresh": s, "proximity_thresh": q, **({"learned": True} if learned else {})}
+                                    for t in track[::2] for s in limits for q in (0.5, 0.05)]
+    look = lambda learned: [{"use_look": True, "look_margin": m, **({"learned": True} if learned else {})} for m in (0.02, 0.05, 0.1)]
     attempts = [
         ("0a ByteTrack defaults", "bytetrack", [{}]),
         ("0b BoT-SORT defaults", "botsort", [{}]),
         ("1a ByteTrack tuned", "bytetrack", track),
         ("1b BoT-SORT tuned", "botsort", track),
         ("2 Hand aware hold", "ours", hold),
-        ("3a BoT-SORT tuned with ReID", "botsort", [{**t, "with_reid": True, "appearance_thresh": s, "proximity_thresh": q}
-                                                   for t in track[::2] for s in (0.8, 0.5) for q in (0.5, 0.05)]),
-        ("3b Hand aware hold with ReID", "ours", [{"use_look": True, "look_margin": m} for m in (0.02, 0.05, 0.1)]),
+        ("3a BoT-SORT with ReID network", "botsort", reid(True, (0.8, 0.5))),
+        ("3b Hand aware hold with ReID network", "ours", look(True)),
+        ("3c BoT-SORT with colour histogram", "botsort", reid(False, (0.8, 0.5))),
+        ("3d Hand aware hold with colour histogram", "ours", look(False)),
         ("App as shipped", "ours", [{}]),
     ]
     results, best_hold = {}, {}
     with ProcessPoolExecutor(a.workers, initializer=init, initargs=(a.tag,)) as pool:
         for name, kind, options in attempts:
-            if name.startswith("3b"):
+            if name[:2] in ("3b", "3d"):
                 options = [{**best_hold, **o} for o in options]
             tuned = [summary(r) for r in pool.map(evaluate, [(kind, o, "tune") for o in options])]
             best = min(range(len(options)), key=lambda i: cost(tuned[i]))
             if name.startswith("2"):
                 best_hold = options[best]
-            test, final = pool.map(evaluate, [(kind, options[best], split) for split in ("test", "final")])
-            t = summary(final)
-            results[name] = {"settings": options[best], "tried": len(options), "tune": tuned[best], "test": summary(test), "final": t,
-                             "failures": [r for r in test + final if r["silent"] or r["outside"] or (r["ambiguous"] and not r["both_named"])]}
-            print(f"{name:30} tune {cost(tuned[best])}  final errors {t['errors']}/{t['occlusions']}  switches {t['id_switches']}"
+            scored = dict(zip(SPLITS, pool.map(evaluate, [(kind, options[best], split) for split in SPLITS])))
+            t = summary(scored["final"])
+            results[name] = {"settings": options[best], "tried": len(options), "tune": tuned[best], **{k: summary(v) for k, v in scored.items()},
+                             "failures": [r for r in sum(scored.values(), []) if r["silent"] or r["outside"] or (r["ambiguous"] and not r["both_named"])]}
+            print(f"{name:42} tune {cost(tuned[best])}  final errors {t['errors']}/{t['occlusions']}  switches {t['id_switches']}"
                   f"  silent {t['silent_guesses_on_ambiguous']}/{t['ambiguous']}  kept {t['knowable_kept']}/{t['knowable']}"
                   f"  needless {t['knowable_needlessly_uncertain']}  changed+warned {t['knowable_changed_with_warning']}  {options[best]}", flush=True)
     init(a.tag)

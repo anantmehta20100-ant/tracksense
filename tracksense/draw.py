@@ -1,5 +1,12 @@
+import io
+from functools import lru_cache
+from pathlib import Path
+
 import cv2
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+FONT = Path(__file__).resolve().parents[1] / "assets/JetBrainsMono-Medium.ttf"
 
 ACCENT, INK, PAPER = (42, 80, 200), (13, 13, 13), (235, 242, 245)
 
@@ -11,6 +18,22 @@ def dashed(img, points, color, width):
         for i in range(0, n, 2):
             p, q = a + (b - a) * i / n, a + (b - a) * min(1, (i + 1) / n)
             cv2.line(img, p.astype(int).tolist(), q.astype(int).tolist(), color, width, cv2.LINE_AA)
+
+
+@lru_cache(512)
+def letters(text, size):
+    """How strongly each pixel of a line of text is inked, from 0 to 1."""
+    font = ImageFont.truetype(io.BytesIO(FONT.read_bytes()), size)
+    img = Image.new("L", (int(font.getlength(text)) + 1, int(size * 1.4)))
+    ImageDraw.Draw(img).text((0, 0), text, 255, font)
+    return np.asarray(img, np.float32)[..., None] / 255
+
+
+def write(img, text, x, y, size, color):
+    ink = letters(text, size)
+    part = img[max(y, 0):y + ink.shape[0], max(x, 0):x + ink.shape[1]]
+    ink = ink[:part.shape[0], :part.shape[1]]
+    part[:] = part * (1 - ink) + np.array(color) * ink
 
 
 def annotate(frame, objects):
@@ -35,8 +58,8 @@ def annotate(frame, objects):
         lines = [o["label"], o["state_label"] if o["visible"] else "Hidden. " + o["state_label"]]
         if o["uncertain"]:
             lines.append("Identity uncertain")
-        size, step = 0.48 * unit, int(18 * unit)
-        width = max(cv2.getTextSize(t, 0, size, 1)[0][0] for t in lines) + int(10 * unit)
+        size, step = max(8, round(13 * unit)), int(18 * unit)
+        width = max(letters(t, size).shape[1] for t in lines) + int(10 * unit)
         x = int(np.clip(box[0][0], 0, w - width))
         y = int(box[0][1] - step * len(lines) - 6 * unit)
         if y < 0:
@@ -44,5 +67,5 @@ def annotate(frame, objects):
         cv2.rectangle(img, (x, y), (x + width, y + step * len(lines) + int(4 * unit)), ACCENT if hot else PAPER, -1)
         cv2.rectangle(img, (x, y), (x + width, y + step * len(lines) + int(4 * unit)), color, 1)
         for i, t in enumerate(lines):
-            cv2.putText(img, t, (x + int(5 * unit), y + step * (i + 1) - int(3 * unit)), 0, size, PAPER if hot else INK, 1, cv2.LINE_AA)
+            write(img, t, x + int(5 * unit), y + step * i + int(2 * unit), size, PAPER if hot else INK)
     return img

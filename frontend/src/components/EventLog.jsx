@@ -5,6 +5,7 @@ const KINDS = {
   contaminated: ['Contaminated', 'border-accent'],
   possible: ['Possible', 'border-accent border-dashed'],
   uncertain: ['Uncertain', 'border-ink'],
+  gap: ['No picture', 'border-ink'],
   contact: ['Contact', 'border-transparent'],
 }
 

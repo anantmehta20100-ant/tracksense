@@ -264,3 +264,90 @@ def test_an_arm_misread_as_a_fork_for_a_moment_is_not_a_new_item():
     s = Scene().run([fork(300, 200)], 15).run([fork(300, 200)], 10, hand(280, 380, 80))
     s.run([fork(300, 200), det("fork", 290, 520, 60, 200, 0.5)], 10).run([fork(300, 200)], 10)
     assert list(s.p.identity.tracks) == ["fork-1"]
+
+
+@pytest.mark.parametrize("item,misread", [("fork", "spoon"), ("spoon", "knife"), ("plate", "bowl")])
+@pytest.mark.parametrize("covered", [True, False])
+def test_the_source_stays_the_source_when_it_comes_back_as_another_class(item, misread, covered):
+    w, h = (220, 220) if item == "plate" else (30, 200)
+    s = Scene().run([det(item, 400, 300, w, h)], 20)
+    s.mark(400)
+    s.run([], 30 if covered else 10, hand(380, 260, w + 40) if covered else None)
+    s.run([det(misread, 400, 300, w, h, 0.6)], 90)
+    assert s.level(400) == C
+
+
+@pytest.mark.parametrize("stay", [30, 150])
+def test_another_fork_that_comes_back_instead_of_the_source_is_found_out(stay):
+    held, ways = lambda x, y: hand(x - 35, y, 100), list(range(280, 740, 25))
+    s = Scene().run([fork(600)], 20)
+    s.mark(600)
+    s.run([fork(600)], 10, held(600, 280))
+    for y in ways:
+        s.run([], 1, held(600, y))
+    s.run([], 30)
+    for x, there in ((900, []), (300, [fork(900)])):
+        for y in ways[::-1]:
+            s.run(there, 1, held(x, y))
+        for y in ways:
+            s.run([*there, fork(x)], 1, held(x, y))
+        s.run([*there, fork(x)], stay)
+    assert s.level(300) == P and s.unsure(300) and s.unsure(900)
+
+
+@pytest.mark.parametrize("hold", [60, 170])
+def test_a_second_fork_pulled_from_under_a_resting_hand(hold):
+    big, s = hand(280, 280, 180), Scene().run([fork(300)], 20)
+    s.mark(300)
+    s.run([], 30, big)
+    for x in range(400, 620, 8):
+        s.run([fork(x)], 1, big)
+    s.run([fork(620)], hold, big).run([fork(300), fork(620)], 60)
+    assert s.level(300) == P and s.unsure(620)
+
+
+@pytest.mark.parametrize("speed,stay,confidence,fps", [(60, 8, .9, 30), (40, 10, .4, 30), (40, 30, .4, 30), (120, 4, .9, 10)])
+def test_contacts_from_before_an_item_got_its_id_count(speed, stay, confidence, fps):
+    s = Scene().run([plate(400)], 20)
+    s.p.mark_source("plate-1")
+    f = lambda x: fork(x, 250, confidence=confidence)
+    path = [*range(1250, 600, -speed)] + [600] * stay + [*range(600, 900, speed)] + [900] * 5
+    for i, x in enumerate(path):
+        s.p.step(1 + i / fps, [plate(400), f(x), hand(x - 20, 390, 90)])
+    for i in range(60):
+        s.p.step(1 + (len(path) + i) / fps, [plate(400), f(900)])
+    assert s.level(900) == C
+
+
+@pytest.mark.parametrize("source", ["still", "moved"])
+@pytest.mark.parametrize("speed,grip,dy", [(20, 90, 30), (20, 150, 0), (24, 110, 0), (28, 90, -30), (36, 90, 0), (36, 130, -60)])
+def test_a_fork_carried_past_its_twin_is_never_swapped_silently(source, speed, grip, dy):
+    s, held = Scene().run([fork(250, 300 + dy), fork(450)], 20), lambda x: hand(x - 45, 300 + dy + grip, 120, 720)
+    s.mark(450 if source == "still" else 250)
+    for x in [250] * 10 + [*range(250, 900, speed)] + [900] * 10:
+        s.run([fork(x, 300 + dy), fork(450)], 1, held(x))
+    s.run([fork(900, 300 + dy), fork(450)], 60)
+    x = 450 if source == "still" else 900
+    assert s.level(x) == C or s.unsure(x)
+
+
+def test_a_fork_at_the_fingertips_near_a_hand_that_hides_its_twin():
+    head, cup = lambda x, y=300: det("fork", x, y, 30, 70), det("cup", 550, 150, 90, 90)
+    left, right = hand(660, 280, 140), lambda x, y=420: hand(x - 20, y, 90)
+    s = Scene().run([fork(200), fork(700), cup], 20)
+    s.mark(200)
+    s.run([fork(200), cup, left], 20).run([head(200), cup, left, right(200)], 20)
+    for x in range(200, 560, 28):
+        s.run([left, right(x), cup])
+    s.run([head(560), left, right(560), cup], 20)
+    for y in range(300, 220, -10):
+        s.run([head(560, y), left, right(560, y + 120), cup])
+    s.run([head(560, 220), left, right(560, 340), cup], 45)
+    assert s.level(550, "cup") >= P
+
+
+def test_a_camera_gap_is_logged():
+    s = Scene().run([plate(100)], 20)
+    s.p.view_interrupted(3.0)
+    s.run([plate(100)], 5)
+    assert any("No picture for" in e["text"] for e in s.p.log())
