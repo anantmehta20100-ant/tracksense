@@ -16,14 +16,14 @@ Checked on 30 December 2026. No dataset image or video is committed to this repo
 
 | Licence | Training photos | Tuning photos |
 | --- | --- | --- |
-| CC BY-NC-SA 2.0 | 710 | 51 |
-| CC BY-NC-ND 2.0 | 622 | 31 |
-| CC BY 2.0 | 374 | 23 |
-| CC BY-NC 2.0 | 306 | 17 |
-| CC BY-SA 2.0 | 234 | 22 |
-| CC BY-ND 2.0 | 103 | 6 |
+| CC BY-NC-SA 2.0 | 587 | 39 |
+| CC BY-NC-ND 2.0 | 541 | 31 |
+| CC BY 2.0 | 311 | 28 |
+| CC BY-NC 2.0 | 254 | 25 |
+| CC BY-SA 2.0 | 205 | 18 |
+| CC BY-ND 2.0 | 79 | 9 |
 | No known copyright restrictions | 4 | 0 |
-| Total | 2353 | 150 |
+| Total | 1981 | 150 |
 
 Synthetic clips and stills paste 176 cutouts from 149 photos. Photos with a no derivatives licence were left out of the
 cutouts. `assets/cutouts.json` stores the image number, licence number and outline of each one, so every photo can be traced.
