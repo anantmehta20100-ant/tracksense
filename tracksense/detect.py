@@ -1,6 +1,6 @@
 """YOLO segmentation wrapper that returns plain Detection records in frame pixels."""
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import cv2
@@ -10,6 +10,7 @@ from .classes import CLASSES, HAND
 
 ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault("YOLO_CONFIG_DIR", str(ROOT / "data/yolo_config"))
+os.environ.setdefault("OPENVINO_TELEMETRY_OPTOUT", "1")
 GROUP = {"fork": 0, "knife": 0, "spoon": 0, "bowl": 1, "cup": 1, "plate": 1, HAND: 2}
 
 
@@ -44,21 +45,33 @@ def raster(polygons, size, scale):
     return mask
 
 
-def polygon_iou(a, b, size):
+def polygon_overlap(a, b, size):
+    """Overlap over union, and the shares of a and of b that lie inside the other."""
     x, y = raster([a], size, 0.25), raster([b], size, 0.25)
-    return float((x & y).sum() / max(1, (x | y).sum()))
+    both = float((x & y).sum())
+    return both / max(1, (x | y).sum()), both / max(1, x.sum()), both / max(1, y.sum())
 
 
 def remove_duplicates(dets, size):
-    """The same object is sometimes reported twice, for example as a fork and as a knife.
+    """The same object is sometimes reported twice, for example as a fork and as a knife, or whole and as a fragment.
     A bowl standing on a plate also overlaps a lot, so two different dishes must match almost exactly."""
     limit = lambda k, d: 0.85 if GROUP[d.cls] == 1 and k.cls != d.cls else 0.6
     kept = []
     for d in sorted(dets, key=lambda d: -d.confidence):
-        twin = any(GROUP[k.cls] == GROUP[d.cls] and box_iou(k.box, d.box) > 0.5
-                   and polygon_iou(k.polygon, d.polygon, size) > limit(k, d) for k in kept)
-        if not twin:
-            kept.append(d)
+        near = [(i, k, *polygon_overlap(k.polygon, d.polygon, size)) for i, k in enumerate(kept)
+                if GROUP[k.cls] == GROUP[d.cls] and box_iou(k.box, d.box) > 0]
+        if any(iou > limit(k, d) for _, k, iou, _, _ in near):
+            continue
+        if GROUP[d.cls] == 0:
+            if any(d_inside > 0.85 for *_, d_inside in near):
+                continue
+            fragments = [(i, k) for i, k, _, k_inside, _ in near if k_inside > 0.85]
+            if fragments:       # the whole item was the less confident one. A blob over two items is dropped.
+                i, k = fragments[0]
+                if len(fragments) == 1 and d.confidence >= 0.25:
+                    kept[i] = replace(d, cls=k.cls, confidence=k.confidence)
+                continue
+        kept.append(d)
     return kept
 
 

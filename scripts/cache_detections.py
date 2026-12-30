@@ -1,6 +1,7 @@
 """Run the detector once over every synthetic clip and store the results, so tracking can be tuned quickly."""
 import argparse
 import hashlib
+import json
 import pickle
 import sys
 import time
@@ -33,6 +34,7 @@ def main():
     p.add_argument("--tag", default="finetuned")
     p.add_argument("--shard", default="0/1")
     p.add_argument("--threads", type=int)
+    p.add_argument("--split", choices=["tune", "test"])
     a = p.parse_args()
     if a.threads:
         import torch
@@ -45,7 +47,9 @@ def main():
     if detector.device == "cpu":
         detector = Detector(openvino_copy(ROOT / a.weights))
     k, n = map(int, a.shard.split("/"))
-    for path in sorted((ROOT / "data/scenes").rglob("*.mp4"))[k::n]:
+    clips = [q for q in sorted((ROOT / "data/scenes").rglob("*.mp4"))
+             if a.split in (None, json.loads(q.with_suffix(".json").read_text())["split"])]
+    for path in clips[k::n]:
         target = out / f"{path.stem}.pkl"
         made_from = {"weights": weights, "clip": digest(path)}
         if target.exists() and pickle.loads(target.read_bytes())["made_from"] == made_from:

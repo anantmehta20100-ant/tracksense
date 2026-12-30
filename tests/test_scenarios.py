@@ -191,3 +191,17 @@ def test_source_marked_on_the_frame_of_the_doubt_counts():
         s.run([fork(300), fork(370)], 1)
     s.mark(300)
     assert s.level(300) == C and not s.unsure(300)
+
+
+def test_a_dish_in_plain_sight_keeps_its_id_when_the_detector_changes_its_mind():
+    as_bowl, as_plate = det("bowl", 400, 200, 220, 220), det("plate", 400, 200, 220, 220)
+    s = Scene().run([as_bowl], 60).run([as_plate], 60).run([as_bowl], 30)
+    assert len(s.p.identity.tracks) == 1
+
+
+def test_a_fragment_of_a_fork_is_not_a_second_fork():
+    whole, piece = det("fork", 300, 300, 30, 200, 0.4), det("fork", 302, 300, 26, 80, 0.6)
+    out = remove_duplicates([piece, whole], (1280, 720))
+    assert len(out) == 1 and out[0].box[3] == 500 and out[0].confidence == 0.6
+    blob = det("fork", 290, 290, 130, 220, 0.3)
+    assert len(remove_duplicates([fork(300), fork(370), blob], (1280, 720))) == 2

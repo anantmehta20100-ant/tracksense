@@ -30,6 +30,8 @@ class IdentityConfig:
     hold: bool = True           # remember hidden objects and use hands to explain where they went
     birth_frames: int = 5       # sightings before a new object is announced
     birth_confidence: float = 0.45
+    steady_frames: int = 30     # an object seen this often is announced at a lower confidence
+    steady_confidence: float = 0.30
     settle_frames: int = 12     # how long to wait before choosing between look alikes that a hand still touches
     solid_frames: int = 8       # sightings needed before the class of a returning object is trusted
     settle_seconds: float = 0.5 # a returned object that vanishes again this soon keeps its hidden history
@@ -67,6 +69,7 @@ class Track:
     returned: float = -1e9      # when it last came back from being hidden, and what was known until then
     before: tuple | None = None
     look: np.ndarray | None = None
+    calm: int = 0               # frames in a row that it was seen in place with no hand on it
     recent: deque = field(default_factory=lambda: deque(maxlen=12))
     since: Counter = field(default_factory=Counter)     # classes seen since the ID was assigned
     expected: str = ""
@@ -132,7 +135,7 @@ class IdentityTracker:
     def __init__(self, size=(1280, 720), config=None):
         self.size, self.cfg = size, config or IdentityConfig()
         self.tracks, self.count = {}, Counter()
-        self.last = -1e9
+        self.last = self.previous = -1e9
         self.hands = raster([], size, SCALE)
         self._restart()
 
@@ -168,7 +171,7 @@ class IdentityTracker:
         """Advance one frame. Returns groups of IDs whose identity can no longer be told apart."""
         c = self.cfg
         self.hands = near_hands = grow(raster([d.polygon for d in detections if GROUP[d.cls] == 2], self.size, SCALE), c.hand_margin)
-        live = {}
+        self.previous, live = self.last, {}
         for group, tracker in self.byte.items():
             dets = [d for d in detections if GROUP[d.cls] == group]
             for row in tracker.update(ByteBoxes(dets, c.pad)):
@@ -213,12 +216,15 @@ class IdentityTracker:
         jumped = box_iou(track.det.box, det.box) < 0.1
         if (track in gone or jumped) and any(o is not track and GROUP[o.cls] == GROUP[det.cls] and self._can_reach(o, det) for o in gone):
             return True
-        if len(track.recent) == track.recent.maxlen:
+        # Something in plain sight that nobody touched is the same object, whatever the detector calls it.
+        if len(track.recent) == track.recent.maxlen and track.calm < 2 * track.recent.maxlen:
             cls, n = Counter(track.recent).most_common(1)[0]
             return n >= 10 and cls == det.cls and cls not in classes(track.votes)
         return False
 
     def _see(self, track, det, time):
+        still = track.time == self.previous and box_iou(track.det.box, det.box) > 0.5 and not self._touches_hand(det, self.hands)
+        track.calm = track.calm + 1 if still else 0
         track.det, track.time, track.visible = det, time, True
         track.votes[det.cls] += det.confidence
         track.recent.append(det.cls)
@@ -315,7 +321,9 @@ class IdentityTracker:
             if w is None or options[key]:
                 continue
             touching = self._touches_hand(w.det, near_hands)
-            if w.hits < c.birth_frames * (4 if touching else 1) or w.confidence / w.hits < c.birth_confidence:
+            confidence = w.confidence / w.hits
+            steady = w.hits >= c.steady_frames and confidence >= c.steady_confidence
+            if not steady and (w.hits < c.birth_frames * (4 if touching else 1) or confidence < c.birth_confidence):
                 continue
             if any(GROUP[t.cls] == GROUP[w.det.cls] and box_iou(t.det.box, w.det.box) > 0.6 for t in self.visible()):
                 continue
