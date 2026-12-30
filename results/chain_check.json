@@ -1,0 +1,50 @@
+{
+ "clip": "contact_chain_01",
+ "device": "CPU",
+ "seconds": 23.5,
+ "correct": true,
+ "items": [
+  {
+   "item": "plate_a",
+   "id": "plate-2",
+   "expected": "source",
+   "got": "source",
+   "class_correct": true
+  },
+  {
+   "item": "fork",
+   "id": "fork-1",
+   "expected": "contaminated",
+   "got": "contaminated",
+   "class_correct": true
+  },
+  {
+   "item": "bowl",
+   "id": "plate-3",
+   "expected": "contaminated",
+   "got": "contaminated",
+   "class_correct": false
+  },
+  {
+   "item": "plate_b",
+   "id": "plate-1",
+   "expected": "contaminated",
+   "got": "contaminated",
+   "class_correct": true
+  },
+  {
+   "item": "spoon",
+   "id": "spoon-1",
+   "expected": "none",
+   "got": "none",
+   "class_correct": true
+  },
+  {
+   "item": "cup",
+   "id": "cup-1",
+   "expected": "none",
+   "got": "none",
+   "class_correct": true
+  }
+ ]
+}
