@@ -61,52 +61,48 @@ Rendered from photo cutouts. They test the logic, not real kitchen accuracy. The
 
 ## Identity with two identical forks
 
-| App as shipped, per 10 occlusions | Final set | Test half |
-| --- | --- | --- |
-| ID switches without a warning | 0.0 | 0.0 |
-| ID changes, warned or not, where one fork stayed in view | 0.2 | 0.0 |
-| All ID changes, warned or not | 3.0 | 1.2 |
+| App as shipped, final set | Per 10 occlusions |
+| --- | --- |
+| ID switches without a warning | 0.2 |
+| ID changes, warned or not, where one fork stayed in view | 0.2 |
+| All ID changes, warned or not | 2.6 |
 
 The target of at most 1 switch per 10 occlusions is **met under the scoring rule in TEST_DATA.md**: when both forks were hidden, no camera can know which is which, and marking both as uncertain is the correct output. The last row shows what remains if that rule is ignored. After such a warning the app may have the two forks the wrong way round.
 
-### Final set
-
-50 occlusions in 10 clips. In 32 of them both forks were hidden, so nobody could know which is which.
+50 occlusions in 10 clips. In 27 of them both forks were hidden.
 
 | Attempt | Settings tried | All ID changes, warned or not | ID switches without warning | Switches per 10 | No warning when both were hidden | All errors per 10 | ID kept, no warning | Needless warning | ID changed, with warning |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0a ByteTrack defaults | 1 | 49 | 49 | 9.8 | 32 of 32 | 9.8 | 1 of 18 | 0 | 0 |
-| 0b BoT-SORT defaults | 1 | 49 | 49 | 9.8 | 32 of 32 | 9.8 | 1 of 18 | 0 | 0 |
-| 1a ByteTrack tuned | 18 | 40 | 40 | 8.0 | 32 of 32 | 9.4 | 3 of 18 | 0 | 0 |
-| 1b BoT-SORT tuned | 18 | 40 | 40 | 8.0 | 32 of 32 | 9.4 | 3 of 18 | 0 | 0 |
-| 2 Hand aware hold | 65 | 15 | 0 | 0.0 | 0 of 32 | 0.0 | 14 of 18 | 3 | 1 |
-| 3a BoT-SORT tuned with ReID | 36 | 49 | 49 | 9.8 | 32 of 32 | 9.8 | 1 of 18 | 0 | 0 |
-| 3b Hand aware hold with ReID | 3 | 15 | 0 | 0.0 | 0 of 32 | 0.0 | 14 of 18 | 3 | 1 |
-| App as shipped | 1 | 15 | 0 | 0.0 | 0 of 32 | 0.0 | 14 of 18 | 3 | 1 |
-
-### Test half
-
-50 occlusions in 10 clips. In 27 of them both forks were hidden, so nobody could know which is which.
-
-| Attempt | Settings tried | All ID changes, warned or not | ID switches without warning | Switches per 10 | No warning when both were hidden | All errors per 10 | ID kept, no warning | Needless warning | ID changed, with warning |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0a ByteTrack defaults | 1 | 50 | 50 | 10.0 | 27 of 27 | 10.0 | 0 of 23 | 0 | 0 |
-| 0b BoT-SORT defaults | 1 | 50 | 50 | 10.0 | 27 of 27 | 10.0 | 0 of 23 | 0 | 0 |
-| 1a ByteTrack tuned | 18 | 44 | 44 | 8.8 | 27 of 27 | 9.6 | 2 of 23 | 0 | 0 |
-| 1b BoT-SORT tuned | 18 | 44 | 44 | 8.8 | 27 of 27 | 9.6 | 2 of 23 | 0 | 0 |
-| 2 Hand aware hold | 65 | 6 | 0 | 0.0 | 0 of 27 | 0.0 | 16 of 23 | 7 | 0 |
-| 3a BoT-SORT tuned with ReID | 36 | 47 | 47 | 9.4 | 27 of 27 | 9.6 | 2 of 23 | 0 | 0 |
-| 3b Hand aware hold with ReID | 3 | 6 | 0 | 0.0 | 0 of 27 | 0.0 | 17 of 23 | 6 | 0 |
-| App as shipped | 1 | 6 | 0 | 0.0 | 0 of 27 | 0.0 | 16 of 23 | 7 | 0 |
+| 0a ByteTrack defaults | 1 | 49 | 49 | 9.8 | 27 of 27 | 9.8 | 1 of 23 | 0 | 0 |
+| 0b BoT-SORT defaults | 1 | 49 | 49 | 9.8 | 27 of 27 | 9.8 | 1 of 23 | 0 | 0 |
+| 1a ByteTrack tuned | 18 | 45 | 46 | 9.2 | 27 of 27 | 9.4 | 4 of 23 | 0 | 0 |
+| 1b BoT-SORT tuned | 18 | 45 | 45 | 9.0 | 27 of 27 | 9.2 | 4 of 23 | 0 | 0 |
+| 2 Hand aware hold | 65 | 13 | 1 | 0.2 | 0 of 27 | 0.2 | 20 of 23 | 2 | 1 |
+| 3a BoT-SORT with ReID network | 36 | 48 | 48 | 9.6 | 27 of 27 | 10.0 | 0 of 23 | 0 | 0 |
+| 3b Hand aware hold with ReID network | 3 | 13 | 1 | 0.2 | 0 of 27 | 0.2 | 20 of 23 | 2 | 1 |
+| 3c BoT-SORT with colour histogram | 36 | 48 | 48 | 9.6 | 27 of 27 | 10.0 | 0 of 23 | 0 | 0 |
+| 3d Hand aware hold with colour histogram | 3 | 11 | 1 | 0.2 | 0 of 27 | 0.2 | 20 of 23 | 2 | 1 |
+| App as shipped | 1 | 13 | 1 | 0.2 | 0 of 27 | 0.2 | 20 of 23 | 2 | 1 |
 
 - The last three columns cover the occlusions where only one fork was hidden.
-- An ID switch means a fork came back with another ID, or none, and no warning named it. Switches outside occlusions count too.
+- An ID switch means a fork came back with another ID, or none, and no warning named it. Switches outside occlusions count too, and so does a fork that gets its first ID late.
 - All errors adds the cases where both forks were hidden and the app did not warn about both, even if the IDs were right by luck.
 - Plain trackers cannot warn, so every case with both forks hidden counts against them. The column "ID kept" is the fair comparison.
+- The ReID network is a pretrained YOLO26n classifier, used the way Ultralytics documents it. It was not trained on forks.
+
+### Random scripted scenes
+
+One or two hands cover two identical forks, move them and carry them out of the picture, at random. Scripted boxes stand in for the detector, so this tests only the logic. The seeds from 1000000 on were not used while building the app.
+
+| Scenes | Count | Source shown as clean, no warning | Source lost | Forks marked uncertain | All correct | Forks touched each other | Not usable |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| one hand | 1000 | 0 | 0 | 175 | 824 | 1 | 0 |
+| two hands | 1000 | 0 | 0 | 418 | 578 | 1 | 3 |
+| one hand, 5% of detections missing | 1000 | 0 | 0 | 257 | 742 | 1 | 0 |
 
 ## Contact and contamination outcome
 
-Through the full pipeline from pixels, with the source marked by the script.
+Through the full pipeline from pixels, with the source marked by the script. Contacts between a hand and an item are not scored, because the clips do not say whether an arm above an item touches it. The hands option is covered by unit tests only.
 
 ### Final set
 
@@ -118,41 +114,39 @@ Through the full pipeline from pixels, with the source marked by the script.
 | wrong_order | 5 | 10 | 10 | 0 | 0 | 1.0 | 1.0 | 1.0 |
 | **all** | 25 | 40 | 40 | 0 | 0 | 1.0 | 1.0 | 1.0 |
 
-Final states fully correct in 14 of 15 clips that have a source.
+Final states fully correct in 15 of 15 clips that have a source.
 
 | Final state of each item | Count |
 | --- | --- |
 | Contaminated, but shown as "No contact seen" (the worst error) | 0 of 50 |
 | Contaminated, but lost | 0 of 50 |
-| Contaminated, shown only as "Possibly contaminated" | 2 of 50 |
+| Contaminated, shown only as "Possibly contaminated" | 0 of 50 |
 | Not contaminated, but marked | 0 of 40 |
 
-### Test half
-
-| Group | Clips | True contacts | Correct | False | Missed | Precision | Recall | F1 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| moving | 5 | 0 | 0 | 0 | 0 | - | - | - |
-| contact_chain | 5 | 15 | 15 | 0 | 0 | 1.0 | 1.0 | 1.0 |
-| near_miss | 5 | 0 | 0 | 0 | 0 | - | - | - |
-| wrong_order | 2 | 4 | 4 | 0 | 0 | 1.0 | 1.0 | 1.0 |
-| **all** | 17 | 19 | 19 | 0 | 0 | 1.0 | 1.0 | 1.0 |
-
-Final states fully correct in 7 of 7 clips that have a source.
-
-| Final state of each item | Count |
-| --- | --- |
-| Contaminated, but shown as "No contact seen" (the worst error) | 0 of 24 |
-| Contaminated, but lost | 0 of 24 |
-| Contaminated, shown only as "Possibly contaminated" | 0 of 24 |
-| Not contaminated, but marked | 0 of 18 |
-
-A GRU was to be added only below F1 0.85. The lower F1 is 1.0, so none was added.
+A GRU was to be added only below F1 0.85. F1 is 1.0, so none was added.
 
 ## How tuning and testing were kept apart
 
-- **Tune half** (28 clips): all settings and rules were developed on these.
-- **Test half** (27 clips): opened once with frozen settings. That first run gave contact F1 1.0, 0.0 ID switches per 10 occlusions, and 5 of 7 outcomes fully correct. The faults it showed led to two more rules in the tracker, so the test half table above is no longer independent.
-- **Final set** (35 clips): rendered afterwards with new layouts and motion. It was scored once with the code of commit `d1cb29f` and nothing was changed after that. It uses the same photo cutouts as the other clips, so it does not test unseen kinds of dishes.
+All settings were chosen on the tuning clips. Each set of new clips was scored once with frozen code before anything was changed again.
+
+| Run | Code | Clips | Contact F1 | Outcomes right | Contaminated but shown clean | ID switches without warning | All ID changes | Occlusions |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Round 1 | a48fa5c | 27 | 1.0 | 5 of 7 | 0 | 0 | not counted | 50 |
+| Round 2 | d1cb29f | 35 | 1.0 | 14 of 15 | 0 | 0 | 15 | 50 |
+| Round 1 clips, code as shipped | shipped | 27 | 1.0 | 7 of 7 | 0 | 0 | 6 | 50 |
+| Round 2 clips, code as shipped | shipped | 35 | 0.976 | 15 of 15 | 0 | 1 | 16 | 50 |
+| **Final set** | shipped | 35 | 1.0 | 15 of 15 | 0 | 1 | 13 | 50 |
+
+- After round 1: In two clips a fork and a plate ended only as possibly contaminated. Two rules were added to the tracker.
+
+- After round 2: One clip ended too cautiously, which was accepted. Three reviews with scripted scenes then found cases where a contaminated item ended with no contact seen. The tracker was reworked after each.
+
+- Before round 1 its clips had also been scored with perfect outlines made from the ground truth, while rules were still being changed. So round 1 was not fully blind.
+- Rounds 1 and 2 used an OpenVINO copy of the detector for speed. All other rows use the same PyTorch model as the app.
+
+- The final set was scored once, with the code of commit `b7c0aca`.
+
+- All rounds use the same photo cutouts in new layouts, so none of them tests unseen kinds of dishes.
 
 # Part 3: speed
 
@@ -160,6 +154,6 @@ Full pipeline from decoding to the drawn frame, on a synthetic 1280x720 clip.
 
 | Device | Frame | Frames per second | 95th percentile ms | Detect ms | Track and contact ms | Draw and encode ms |
 | --- | --- | --- | --- | --- | --- | --- |
-| CPU | 1280x720 | 16.0 | 74.2 | 46.4 | 3.0 | 9.7 |
+| CPU | 1280x720 | 20.7 | 60.9 | 31.8 | 3.0 | 9.0 |
 
 **Speed on the RTX 5060 is not measured.** This rebuild had no GPU. On the laptop, run `scripts/bench_fps.py` and then `scripts/make_results.py`.

@@ -60,6 +60,8 @@ Next, test it with your own webcam. Start `.\run.ps1`, then in a second window:
 - **Only fork, knife, spoon, bowl, cup and plate are known.** Pans, boards, glasses, bags and cloths are not.
 - **Accuracy in a real kitchen is untested** until you run `live_check.py`. [RESULTS.md](RESULTS.md) has photo and synthetic numbers.
 - Touches shorter than 0.2 seconds are ignored.
+- **Names can be wrong.** A bowl may be called a plate. The outline and the state still follow the item.
+- Very quick moves at a low frame rate can break an ID. Watch the number of frames per second in the header.
 - Contacts from before you marked a source are not counted, unless the items are still touching.
 - Moving the camera breaks the tracking. Press Reset and mark the source again.
 

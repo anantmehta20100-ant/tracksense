@@ -87,7 +87,7 @@ def main():
                     t["errors_per_10"], f"{t['knowable_kept']} of {t['knowable']}", t["knowable_needlessly_uncertain"], t["knowable_changed_with_warning"]]
                    for name, r in identity.items() for t in [r["final"]]]),
             "- The last three columns cover the occlusions where only one fork was hidden.\n"
-            "- An ID switch means a fork came back with another ID, or none, and no warning named it. Switches outside occlusions count too.\n"
+            "- An ID switch means a fork came back with another ID, or none, and no warning named it. Switches outside occlusions count too, and so does a fork that gets its first ID late.\n"
             "- All errors adds the cases where both forks were hidden and the app did not warn about both, even if the IDs were right by luck.\n"
             "- Plain trackers cannot warn, so every case with both forks hidden counts against them. The column \"ID kept\" is the fair comparison.\n"
             "- The ReID network is a pretrained YOLO26n classifier, used the way Ultralytics documents it. It was not trained on forks.\n"]

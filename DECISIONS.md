@@ -55,17 +55,21 @@ Choices made while the owner was away, with the reason for each.
 34. **No usage data leaves the computer.** Ultralytics and OpenVINO send analytics by default. Both are switched off.
 35. **An item held at the fingertips counts as in that hand**, even if only its head is outlined. A forearm misread as a fork for a moment is not a new item. Both rules came from faults in the first run on the test half.
 
+36. **At low frame rates a carried item can outrun ByteTrack.** If only one missing item can explain what turned up nearby in a hand, it keeps its ID. If a dish vanishes right at a look alike, both are marked uncertain, because it may stand on top of the other.
+37. **A picture without any detection counts as no picture**, when several items vanish at once with no hand near them. The light went out or something covers the lens. A camera that repeats exactly the same picture for 2 seconds counts as lost.
+38. **Hidden items leave the picture after 30 seconds** but stay in the list. Otherwise old labels would cover the counter.
+
 ## Order of testing
 
-36. **Round 1.** Settings were frozen in commit `a48fa5c` and the test half was scored once. That led to decision 35, so those clips stopped being independent.
-37. **Round 2.** 35 new clips (`make_scenes.py --round 2`) were scored once with commit `d1cb29f`. Afterwards two reviews attacked the app with scripted scenes and found silent mistakes that no clip had shown, so the tracker was reworked and a third set was needed.
-38. **Final set.** 35 more clips (`make_scenes.py --round 3`) were rendered and left alone until the reworked code was frozen. The results of all rounds are in RESULTS.md. `results/frozen_runs.json` keeps the older ones.
-39. **Contacts of items without an ID are recorded at once** under a provisional name and move over when the ID is known. Before, a contact in that gap was lost.
-40. **Doubts are dated back** to the moment the mix up may have happened, not to when it was noticed. Contacts in between count for both items.
-41. **Random scripted scenes** (`scripts/stress_identity.py`) search for the worst error, a source that ends as clean without a warning. The rendered clips are too few to find rare cases.
-42. **Two detector formats.** Rounds 1 and 2 used an OpenVINO copy for speed. Its outlines differ slightly, so everything since uses the same PyTorch file as the app.
-43. **JetBrains Mono for the labels in the video** is shipped in `assets/` with its licence, because OpenCV cannot draw it and Windows does not have it.
-44. **No GRU.** SPEC.md asks for one only if contact F1 on synthetic clips stays below 0.85. It is above that.
-45. **No colour marker mode.** SPEC.md asks for it only if the ID switch target is missed. Under the scoring rule in TEST_DATA.md, where "uncertain" is the correct output when both forks were hidden, it is met. RESULTS.md also shows the count without that rule, which is higher than the target. Markers would be the way to lower it.
-46. **ReID is off.** On the final set it gave the same result as the hand aware layer without it, and it costs time.
-47. **The fine tuned model is used although it is weaker on COCO photos.** It scores below the baseline on every shared class there, probably because six epochs on 2981 images overwrite part of what the baseline learned from the full COCO set. The baseline cannot be used alone, because it has no plate class. On the synthetic top down clips the fine tuned model is much better for most classes. Which one is better in a real kitchen is unknown.
+39. **Round 1.** Settings were frozen in commit `a48fa5c` and the test half was scored once. That led to decision 35, so those clips stopped being independent.
+40. **Round 2.** 35 new clips (`make_scenes.py --round 2`) were scored once with commit `d1cb29f`. Afterwards three reviews attacked the app with scripted scenes and found silent mistakes that no clip had shown, so the tracker was reworked and a third set was needed. Every fault that was fixed has a regression test.
+41. **Final set.** 35 more clips (`make_scenes.py --round 3`) were rendered and left alone until the reworked code was frozen in commit `b7c0aca`. Nothing in the tracker was changed after they were scored. With that code the round 2 clips show two false contacts, which were left as they are. The results of all rounds are in RESULTS.md. `results/frozen_runs.json` keeps the older ones.
+42. **Contacts of items without an ID are recorded at once** under a provisional name and move over when the ID is known. Before, a contact in that gap was lost.
+43. **Doubts are dated back** to the moment the mix up may have happened, not to when it was noticed. Contacts in between count for both items.
+44. **Random scripted scenes** (`scripts/stress_identity.py`) search for the worst error, a source that ends as clean without a warning. The rendered clips are too few to find rare cases.
+45. **Two detector formats.** Rounds 1 and 2 used an OpenVINO copy for speed. Its outlines differ slightly, so everything since uses the same PyTorch file as the app.
+46. **JetBrains Mono for the labels in the video** is shipped in `assets/` with its licence, because OpenCV cannot draw it and Windows does not have it.
+47. **No GRU.** SPEC.md asks for one only if contact F1 on synthetic clips stays below 0.85. It is above that.
+48. **No colour marker mode.** SPEC.md asks for it only if the ID switch target is missed. Under the scoring rule in TEST_DATA.md, where "uncertain" is the correct output when both forks were hidden, it is met. RESULTS.md also shows the count without that rule, which is higher than the target. Markers would be the way to lower it.
+49. **ReID is off.** Two kinds were tried, a pretrained YOLO26n network and a colour histogram. On the final set both made as many errors as the hand aware layer without them, and they cost time.
+50. **The fine tuned model is used although it is weaker on COCO photos.** It scores below the baseline on every shared class there, probably because six epochs on 2981 images overwrite part of what the baseline learned from the full COCO set. The baseline cannot be used alone, because it has no plate class. On the synthetic top down clips the fine tuned model is much better for most classes. Which one is better in a real kitchen is unknown.

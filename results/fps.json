@@ -8,10 +8,10 @@
    720
   ],
   "frames": 290,
-  "fps": 16.0,
-  "ms_p95": 74.2,
-  "detect_ms": 46.4,
+  "fps": 20.7,
+  "ms_p95": 60.9,
+  "detect_ms": 31.8,
   "track_ms": 3.0,
-  "draw_ms": 9.7
+  "draw_ms": 9.0
  }
 }
