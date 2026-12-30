@@ -22,7 +22,7 @@ SCALE = 1 / 8
 
 @dataclass
 class IdentityConfig:
-    high: float = 0.25          # ByteTrack: confident detection
+    high: float = 0.30          # ByteTrack: confident detection
     low: float = 0.10           # ByteTrack: weak detection, only extends a track
     match: float = 0.80         # ByteTrack: maximum association cost
     pad: float = 0.25           # boxes grow by this share of object size for overlap matching, so thin objects can move fast
@@ -32,7 +32,7 @@ class IdentityConfig:
     birth_confidence: float = 0.45
     steady_frames: int = 30     # an object seen this often is announced at a lower confidence
     steady_confidence: float = 0.30
-    settle_frames: int = 12     # how long to wait before choosing between look alikes that a hand still touches
+    settle_frames: int = 10     # how long to wait before choosing between look alikes that a hand still touches
     solid_frames: int = 8       # sightings needed before the class of a returning object is trusted
     settle_seconds: float = 0.5 # a returned object that vanishes again this soon keeps its hidden history
     trail_seconds: float = 5.0  # a hand that uncovered an object may still be carrying a second one for this long
