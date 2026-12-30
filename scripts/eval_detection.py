@@ -4,6 +4,8 @@ Two label sources on the same held out images:
   lvis  LVIS labels, all 6 classes. Per class, only images where LVIS checked that class are scored, and
         unmatched detections in images marked not exhaustive are ignored.
   coco  COCO labels, exhaustive, 5 classes (COCO has no plate).
+Plus one frame per second of the synthetic test clips, scored against the rendered truth. Objects less than 30% visible
+are ignored. The fine tuned model saw other scenes from the same renderer, so its synthetic score is optimistic.
 Writes results/detection.json.
 """
 import argparse
@@ -97,6 +99,49 @@ def average_precision(dets, truth):
     return out, total
 
 
+def load_synthetic():
+    import cv2
+    frames, real, hidden = {}, {n: defaultdict(list) for n in OBJECTS}, {n: defaultdict(list) for n in OBJECTS}
+    for path in sorted((ROOT / "data/scenes").rglob("*.json")):
+        clip = json.loads(path.read_text())
+        if clip["split"] != "test":
+            continue
+        capture = cv2.VideoCapture(str(path.with_suffix(".mp4")))
+        for f in range(15, len(clip["frames"]), 30):
+            capture.set(cv2.CAP_PROP_POS_FRAMES, f)
+            i = len(frames)
+            frames[i] = capture.read()[1]
+            for o in clip["frames"][f]:
+                n = clip["objects"].get(o["id"])
+                if n in OBJECTS and o["box"]:
+                    x0, y0, x1, y1 = o["box"]
+                    (real if o["visible"] > 0.3 else hidden)[n][i].append([x0, y0, x1 - x0, y1 - y0])
+    return frames, {n: (set(frames), set(), real[n], hidden[n]) for n in OBJECTS if real[n]}
+
+
+def detect_frames(weights, frames):
+    model = YOLO(str(ROOT / weights))
+    keep = {k: v for k, v in model.names.items() if v in OBJECTS}
+    dets = {n: defaultdict(list) for n in keep.values()}
+    for i, frame in frames.items():
+        r = model.predict(frame, conf=0.001, imgsz=640, classes=list(keep), verbose=False,
+                          device=0 if torch.cuda.is_available() else "cpu")[0]
+        for box, s, c in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist(), r.boxes.cls.tolist()):
+            dets[keep[int(c)]][i].append((s, [box[0], box[1], box[2] - box[0], box[3] - box[1]]))
+    return dets
+
+
+def table_of(dets, classes):
+    table = {}
+    for n, t in classes.items():
+        if n in dets:
+            ap, total = average_precision(dets[n], t)
+            table[n] = {"map50": round(ap[0], 4), "map50_95": round(float(np.mean(ap)), 4), "instances": total, "images": len(t[0])}
+        else:
+            table[n] = None
+    return table
+
+
 def detect(weights, images):
     model = YOLO(str(ROOT / weights))
     keep = {k: v for k, v in model.names.items() if v in OBJECTS}
@@ -121,6 +166,7 @@ def main():
     rest = sorted(set().union(*(t[0] for t in truth["coco"].values())) - set(images))
     images += rest[::4]
     truth["coco"] = {n: (t[0] & set(images), *t[1:]) for n, t in truth["coco"].items()}
+    frames, rendered = load_synthetic()
     path = ROOT / "results/detection.json"
     path.parent.mkdir(exist_ok=True)
     out = json.loads(path.read_text()) if path.exists() else {}
@@ -129,15 +175,10 @@ def main():
         dets = detect(weights, images)
         out[name] = {"weights": weights, "images": len(images)}
         for source, classes in truth.items():
-            table = {}
-            for n, t in classes.items():
-                if n not in dets:
-                    table[n] = None
-                    continue
-                ap, total = average_precision(dets[n], t)
-                table[n] = {"map50": round(ap[0], 4), "map50_95": round(float(np.mean(ap)), 4), "instances": total, "images": len(t[0])}
-            out[name][source] = table
-            print(name, source, {n: v and (v["map50"], v["map50_95"], v["instances"]) for n, v in table.items()}, flush=True)
+            out[name][source] = table_of(dets, classes)
+        out[name]["synthetic"] = table_of(detect_frames(weights, frames), rendered)
+        for source in ("lvis", "coco", "synthetic"):
+            print(name, source, {n: v and (v["map50"], v["map50_95"], v["instances"]) for n, v in out[name][source].items()}, flush=True)
     path.write_text(json.dumps(out, indent=1))
 
 
