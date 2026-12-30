@@ -9,9 +9,10 @@ import numpy as np
 import pytest
 from helpers import det, fork, plate
 
+from tracksense.draw import annotate
 from tracksense.engine import Engine
 from tracksense.server import create_app
-from tracksense.video import InputMissing, VideoFile
+from tracksense.video import Camera, InputMissing, VideoFile
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = [400] * 20 + list(range(400, 270, -10)) + [270] * 25 + list(range(270, 700, 10)) + [700] * 40
@@ -278,6 +279,52 @@ def test_a_long_gap_between_live_frames_makes_look_alikes_uncertain(client, monk
     s = client.get("/api/state").get_json()
     assert all(o["uncertain"] for o in s["objects"] if o["cls"] == "plate")
     assert not any(o["uncertain"] for o in s["objects"] if o["cls"] == "fork")
+
+
+def test_the_message_about_a_reconnect_goes_away(client, monkeypatch):
+    play_camera(client, monkeypatch, [(i / 30, (1280, 720)) for i in range(60)], [(i / 30, (1280, 720)) for i in range(4000)])
+    until(client, "camera_missing")
+    assert "reconnected" in until(client, "running")["message"]
+    client.post("/api/source", json={"id": "fork-1"})
+    assert client.get("/api/state").get_json()["message"] is None
+
+
+class RepeatingCapture:
+    """A driver that delivers noise for a while and then the same picture again and again."""
+    def __init__(self, *_):
+        self.n, self.random = 0, np.random.default_rng(0)
+
+    def isOpened(self):
+        return True
+
+    def set(self, *_):
+        pass
+
+    def read(self):
+        time.sleep(0.005)
+        self.n += 1
+        if self.n < 60:
+            self.last = self.random.integers(0, 255, (72, 128, 3), np.uint8)
+        return True, self.last.copy()
+
+    def release(self):
+        pass
+
+
+def test_a_camera_that_repeats_its_last_picture_counts_as_missing(monkeypatch):
+    monkeypatch.setattr("tracksense.video.cv2.VideoCapture", RepeatingCapture)
+    monkeypatch.setattr("tracksense.video.FROZEN", 0.2)
+    camera, end = Camera(0), time.time() + 5
+    with pytest.raises(InputMissing):
+        while time.time() < end:
+            camera.read()
+    camera.close()
+
+
+def test_items_hidden_for_long_are_not_drawn():
+    frame = np.full((720, 1280, 3), 90, np.uint8)
+    item = {"polygon": [[0.1, 0.4], [0.2, 0.4], [0.2, 0.6]], "state": "none", "visible": False, "uncertain": False, "label": "Fork 1", "state_label": "No contact seen"}
+    assert (annotate(frame, [{**item, "away": 5}]) != frame).any() and (annotate(frame, [{**item, "away": 40}]) == frame).all()
 
 
 class FakeCapture:

@@ -67,7 +67,8 @@ class ContactDetector:
         return [p for p in gone if self.pairs.pop(p).active]
 
     def rename(self, old, new):
-        """Something without an ID got one, so its contacts go on under the new name. Older ones of the new name end."""
+        """Something without an ID got one, so its contacts go on under the new name. Older ones of the new name end.
+        Returns those with the time from which they were seen again, if they were."""
         ended = []
         for pair in [p for p in self.pairs if old in p]:
             state = self.pairs.pop(pair)
@@ -76,7 +77,7 @@ class ContactDetector:
                 key = tuple(sorted((new, other)))
                 past = self.pairs.get(key)
                 if past and past.active:
-                    ended.append(key)
+                    ended.append((*key, state.near[0][0] if state.near else np.inf))
                 elif past and past.near and state.near and not state.active and 0 <= state.near[0][0] - past.seen[1] <= 0.4:
                     state.near = [n for n in past.near if n[0] < state.near[0][0]] + state.near
                     if self._long_enough(state.near):

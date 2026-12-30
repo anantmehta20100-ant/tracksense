@@ -10,6 +10,9 @@ SUFFIXES = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"}
 BACKEND = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
 
 
+FROZEN = 2.0      # seconds of exactly the same picture. A real sensor always has some noise
+
+
 class InputMissing(Exception):
     pass
 
@@ -70,10 +73,16 @@ class Camera:
         self.thread.start()
 
     def _grab(self):
-        misses = 0
+        misses, before, fresh = 0, None, time.monotonic()
         while not self.stop:
             ok, frame = self.capture.read()
             misses = 0 if ok else misses + 1
+            if ok:
+                sample = frame[::8, ::8].copy()
+                if before is None or before.shape != sample.shape or (before != sample).any():
+                    before, fresh = sample, time.monotonic()
+                elif time.monotonic() - fresh > FROZEN:
+                    continue        # some drivers repeat the last picture when the link drops
             with self.ready:
                 if ok:
                     self.latest = (time.monotonic() - self.start, frame)

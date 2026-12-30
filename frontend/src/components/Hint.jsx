@@ -4,9 +4,7 @@ const NO_SOURCE = {
   ended: 'The video ended with no source marked. Press Restart, mark the source, then press Play.',
 }
 
-function hintFor({ status, objects, message }) {
-  if (!['paused', 'running', 'ended'].includes(status)) return null
-  if (message) return message
+function hintFor({ status, objects }) {
   if (!objects.length) {
     return 'No objects found yet. Check that the counter is well lit and that each dish is fully in view.'
   }
@@ -19,6 +17,8 @@ function hintFor({ status, objects, message }) {
 }
 
 export default function Hint({ state, reachable }) {
-  const hint = reachable && state && hintFor(state)
-  return hint ? <p className="mt-4 border-t border-ink/30 pt-3 text-lg leading-snug">{hint}</p> : null
+  if (!reachable || !state || !['paused', 'running', 'ended'].includes(state.status)) return null
+  return [state.message, hintFor(state)].filter(Boolean).map((hint) => (
+    <p key={hint} className="mt-4 border-t border-ink/30 pt-3 text-lg leading-snug">{hint}</p>
+  ))
 }

@@ -12,6 +12,7 @@ from .video import Camera, InputMissing, VideoFile
 
 WARM_UP = 14
 RETRY = 2.0
+NOTICE = 20.0    # seconds for which the message about a reconnect stays
 GAP = 1.0        # seconds without live frames after which objects may have been moved unseen
 
 
@@ -38,6 +39,7 @@ class Engine:
         self.hands = False
         self.playing = False
         self.status, self.message, self.device = "loading", "Loading the detector", ""
+        self.notice = -NOTICE
         self.frame, self.jpeg, self.version = None, None, 0
         self.stamps = deque(maxlen=30)
         self.stamp = 0.0
@@ -75,12 +77,14 @@ class Engine:
             if not self.pipeline:
                 raise ValueError("No input is open")
             self.pipeline.mark_source(obj)
+            self.notice = -NOTICE
             self._draw()
 
     def reset(self):
         with self.lock:
             if self.pipeline:
                 self.pipeline.reset()
+                self.notice = -NOTICE
                 self._draw()
 
     def set_hands(self, enabled):
@@ -103,13 +107,19 @@ class Engine:
             p = self.pipeline
             span = self.stamps[-1] - self.stamps[0] if len(self.stamps) > 1 else 0
             return {
-                "status": self.status, "message": self.message, "device": self.device,
+                "status": self.status, "message": self.message or self._note(), "device": self.device,
                 "source": {k: self.source[k] for k in ("type", "id", "name")} if self.source else None,
                 "fps": round((len(self.stamps) - 1) / span, 1) if span and self.status == "running" else 0,
                 "time": round(p.time, 2) if p else 0, "duration": self.input.duration if self.input else None,
                 "size": list(p.size) if p else [1280, 720], "hands": self.hands,
                 "objects": p.objects() if p else [], "events": p.log() if p else [],
             }
+
+    def _note(self):
+        if self.status == "running" and self.pipeline.blind:
+            return "Nothing can be recognised any more. Check the light and that nothing covers the lens."
+        if self.status == "running" and time.monotonic() - self.notice < NOTICE:
+            return "The camera reconnected. Check that the picture still shows the counter."
 
     def wait_jpeg(self, version, timeout=5):
         with self.changed:
@@ -195,7 +205,7 @@ class Engine:
         # Show the first frame several times so objects are announced before the user presses play.
         self._process(*first, repeat=1 if source.live else WARM_UP)
         with self.lock:
-            self.message = "The camera reconnected. Check that the picture still shows the counter." if resume else None
+            self.message, self.notice = None, time.monotonic() if resume else -NOTICE
             self.playing = source.live
             self.status = "running" if source.live else "paused"
 

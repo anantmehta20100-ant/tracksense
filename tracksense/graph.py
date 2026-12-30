@@ -75,6 +75,8 @@ class ContaminationGraph:
                 ids = tuple(dict.fromkeys(new if i == old else i for i in e.ids))
                 if len(ids) < len(e.ids) and len(ids) < 2:
                     continue
+                if e.kind == LOST and not unnamed(old):
+                    ids = (*e.ids, new)         # the owner of the old ID may still be one of those in doubt
                 e = Event(e.time, e.kind, ids, e.confidence)
             events.append(e)
         self.events, self._state = events, None

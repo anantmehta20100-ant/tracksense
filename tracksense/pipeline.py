@@ -6,6 +6,7 @@ from .detect import GROUP, inside, raster
 from .graph import HANDS, ContaminationGraph, Level, unnamed
 from .identity import IdentityTracker, classes
 
+BLIND = 1.0            # seconds without a single detection after which things may have been moved unseen
 CLEARANCE = 0.025      # room around a dish, as a share of the frame width, for its outline to count as unobstructed
 LABELS = {Level.NONE: "No contact seen", Level.POSSIBLE: "Possibly contaminated", Level.CONTAMINATED: "Contaminated"}
 NAMES = {Level.NONE: "none", Level.POSSIBLE: "possible", Level.CONTAMINATED: "contaminated"}
@@ -23,14 +24,27 @@ def display_name(obj):
 class Pipeline:
     def __init__(self, size, hands_carry=False, identity=None, contact=None):
         self.size = size
-        self.identity = IdentityTracker(size, identity)
+        self.identity = IdentityTracker(size, identity, lambda name: self.graph.level(name) > Level.NONE)
         self.contact = ContactDetector(size, contact)
         self.graph = ContaminationGraph(hands_carry)
         self.time, self.whole = 0.0, {}
         self.gaps = []
+        self.seen, self.dark = 0.0, False       # time of the last detection, and whether everything vanished at once after it
 
     def step(self, time, detections):
+        if detections:
+            if self.blind:
+                self.view_interrupted(time, self.seen)
+            self.seen, self.dark = time, False
+        elif not self.dark:
+            lately = [t for t in self.identity.tracks.values() if time - t.time < 1.5 and t.covered < 0.3 and not t.outside]
+            self.dark = len(lately) > 1
         self.connect(time, *self.observe(time, detections))
+
+    @property
+    def blind(self):
+        """Several items vanished at the same moment with no hand near them. The light went out or the lens is covered."""
+        return self.dark and self.time - self.seen > BLIND
 
     def observe(self, time, detections):
         """Who is where. Does not depend on contacts."""
@@ -81,8 +95,8 @@ class Pipeline:
             self.graph.identity_lost(time, loss.ids, loss.since, loss.moved)
         for old, new, since in named:
             first = min(self.graph.first(old) or time, time) if unnamed(old) else since
-            for pair in self.contact.rename(old, new):
-                self.graph.contact_end(first - 1e-6, *pair)
+            for a, b, again in self.contact.rename(old, new):
+                self.graph.contact_end(min(first, again) - 1e-6, a, b)
             self.graph.rename(old, new, since)
         self._end(expired)
         started, ended = self.contact.step(time, shapes, assumed, veiled)
@@ -108,7 +122,7 @@ class Pipeline:
             below = raster([under.det.polygon], self.size, 1 / 8)
             held = not under.buried and under.covered >= 0.3 and (below & self.identity.hands).any()
             for top, polygon, rest in dishes:
-                if held and rest < 15:
+                if held and rest < self.identity.frames(15):
                     continue
                 above = raster([polygon], self.size, 1 / 8)
                 both = (below & above).sum()
@@ -122,14 +136,16 @@ class Pipeline:
         self.identity.settle(obj)
         self.graph.mark_source(self.time, obj)
 
-    def view_interrupted(self, now=None):
+    def view_interrupted(self, now=None, since=None):
         """The camera was away, so look alike objects may have been moved without us seeing it."""
-        self.gaps.append((self.time, self.time if now is None else now))
+        since = self.time if since is None else since
+        joined = self.gaps and since - self.gaps[-1][1] < 5      # a camera that fails again and again is one gap
+        self.gaps.append((self.gaps.pop()[0] if joined else since, self.time if now is None else now))
         tracks = self.identity.tracks.values()
         for cls in {c for t in tracks for c in classes(t.votes)}:
             ids = sorted(t.id for t in tracks if cls in classes(t.votes))
             if len(ids) > 1:
-                self.graph.identity_lost(self.time, ids)
+                self.graph.identity_lost(since, ids)
         self.identity.interrupted()
         self._end(self.identity.expired)
         self.whole.clear()
@@ -140,7 +156,7 @@ class Pipeline:
             level = self.graph.level(t.id)
             source = t.id in self.graph.state.sources
             out.append({
-                "id": t.id, "label": display_name(t.id), "cls": t.cls, "visible": t.visible,
+                "id": t.id, "label": display_name(t.id), "cls": t.cls, "visible": t.visible, "away": round(self.time - t.time, 1),
                 "state": "source" if source else NAMES[level],
                 "state_label": "Allergen source" if source else LABELS[level],
                 "uncertain": self.graph.is_uncertain(t.id),

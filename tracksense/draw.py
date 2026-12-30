@@ -8,6 +8,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 FONT = Path(__file__).resolve().parents[1] / "assets/JetBrainsMono-Medium.ttf"
 
+FADE = 30       # seconds after which a hidden item is only in the list and no longer in the picture
+
 ACCENT, INK, PAPER = (42, 80, 200), (13, 13, 13), (235, 242, 245)
 
 
@@ -46,6 +48,8 @@ def annotate(frame, objects):
         box = np.array([[*pts.min(0)], [pts[:, 0].max(), pts[:, 1].min()], [*pts.max(0)], [pts[:, 0].min(), pts[:, 1].max()]])
         hot = o["state"] in ("source", "contaminated")
         color = ACCENT if hot or o["state"] == "possible" else INK
+        if o["away"] > FADE:
+            continue
         if not o["visible"]:
             dashed(img, box, color, max(1, int(2 * unit)))
         else:

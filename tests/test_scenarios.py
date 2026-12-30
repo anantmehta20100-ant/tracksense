@@ -537,3 +537,115 @@ def test_two_outlines_of_one_item_do_not_touch_each_other():
     s.run([det("spoon", 300, 200, 40, 190), det("knife", 314, 202, 22, 143, 0.32)], 60)
     s.run([fork(700)], 40).run([det("fork", 700, 300, 30, 60), det("fork", 700, 365, 30, 130)], 40, hand(690, 480, 60))
     assert not [e for e in s.p.log() if e["kind"] == "contact"] and len(s.p.identity.tracks) == 2
+
+
+@pytest.mark.parametrize("first,then", [(400, 495), (495, 400)])
+def test_a_contact_goes_on_after_a_hand_rested_on_it(first, then):
+    items = [plate(300, 200), fork(495, 310)]
+    s = Scene().run(items, 30).run(items, 30, hand(450, 250, 120, 570)).run(items, 60)
+    s.p.mark_source("plate-1" if first == 400 else "fork-1")
+    s.run(items, 30)
+    assert s.p.graph.level("plate-1") == C and s.p.graph.level("fork-1") == C
+
+
+def carried(start, end, fps, seconds):
+    """Where a hand has something while it moves smoothly from start to end."""
+    n = round(seconds * fps)
+    q = np.arange(1, n + 1) / n
+    return start + (end - start) * (10 * q**3 - 15 * q**4 + 6 * q**5)
+
+
+@pytest.mark.parametrize("fps,seconds", [(30, 0.5), (30, 0.9), (10, 0.7), (10, 1.2)])
+@pytest.mark.parametrize("top,under", [("cup", "cup"), ("bowl", "bowl"), ("plate", "bowl"), ("plate", "cup"), ("plate", "plate")])
+def test_a_source_dish_put_on_another_dish(top, under, fps, seconds):
+    size = {"cup": 90, "bowl": 160, "plate": 220}
+    a, b = size[top], size[under]
+    low, s = det(under, 400 - b / 2, 220 - b / 2, b, b), Scene()
+    s.fps = fps
+    dish = lambda x: det(top, x - a / 2, 220 - a / 2, a, a)
+    grip = lambda x: hand(x - 40, 220 + a / 2 - 25, 80, 720)
+
+    def show(x, h=True, frames=1, below=True):
+        hidden = abs(x - 400) < (a + b) / 2 - 0.7 * b
+        s.run([dish(x), *([] if hidden or not below else [low])], frames, grip(x) if h else None)
+
+    show(850, False, 2 * fps)
+    s.mark(850 - a / 2)
+    show(850, True, fps // 2)
+    for x in carried(850, 400, fps, seconds):
+        show(x)
+    show(400, True, fps // 2)
+    show(400, False, 2 * fps)
+    assert s.level(400 - a / 2) >= P
+    show(400, True, fps // 2)
+    for x in carried(400, 900, fps, seconds):
+        show(x)
+    show(900, True, fps // 2)
+    show(900, False, 2 * fps)
+    assert s.level(900 - a / 2) >= P and s.level(400 - b / 2) >= P
+
+
+def test_the_empty_place_of_a_dish_that_left_in_a_stack_touches_nothing():
+    low, high = lambda x: plate(x, 200), lambda x: det("plate", x + 10, 210, 200, 200)
+    s = Scene().run([low(200), high(700), knife(1200, 450)], 45)
+    s.p.mark_source(s.at(710))
+    grip = lambda x: hand(x + 70, 385, 80, 720)
+    for x in range(700, 200, -13):
+        s.run([high(x), *([low(200)] if x > 260 else [])], 1, grip(x)).run([], 0)
+    s.run([high(200)], 15, grip(200)).run([high(200)], 45)
+    for x in range(200, 700, 13):
+        s.run([high(x)], 1, grip(x))
+    s.run([high(700)], 15, grip(700)).run([high(700)], 60)
+    s.run([high(700), knife(300, 250)], 60)
+    assert s.level(300, "knife") != C
+
+
+@pytest.mark.parametrize("fps", [10, 30])
+def test_two_hands_swap_a_fork_and_a_knife_on_the_source(fps):
+    s = Scene()
+    s.fps = fps
+    dish = plate(310, 190)
+    s.run([dish, fork(405, 200), knife(640, 280)], fps)
+    s.p.mark_source("plate-1")
+    s.run([dish, fork(405, 200), knife(640, 280)], fps // 2)
+    n = round(0.6 * fps)
+    a, b = carried(405, 900, fps, 0.6), carried(640, 405, fps, 0.6)
+    for i in range(n + fps // 5):
+        f, k = a[min(i, n - 1)], b[max(0, min(i - fps // 5, n - 1))]
+        s.run([dish, fork(f, 200), knife(k, 280)], 1, [hand(f - 20, 370, 70, 720), hand(k - 20, 450, 70, 720)])
+    s.run([dish, fork(900, 200), knife(405, 280)], 2 * fps)
+    assert s.level(900) >= P
+
+
+def test_a_contaminated_item_without_an_id_is_remembered_past_many_misreads():
+    s = Scene().run([plate(400)], 30)
+    s.p.mark_source("plate-1")
+    s.run([plate(400), fork(615, 250)], 12, hand(600, 400, 60)).run([plate(400)], 40)
+    for i in range(30):
+        s.run([plate(400), knife(900 + 5 * i, 60)], 4).run([plate(400)], 40)
+    s.run([plate(400), fork(700, 250)], 60)
+    assert s.level(700) >= P and len(s.p.identity.shadows) < 30
+
+
+def test_a_weak_cup_on_a_plate_is_listed():
+    s = Scene().run([plate(400), det("cup", 460, 160, 90, 90, 0.4)], 90)
+    assert "cup-1" in s.p.identity.tracks
+
+
+@pytest.mark.parametrize("dark", [40, 300])
+def test_the_light_going_out_counts_as_a_gap(dark):
+    items = [plate(200), plate(700), fork(1000)]
+    s = Scene().run(items, 30)
+    s.mark(200)
+    s.run(items, 10).run([], dark)
+    assert s.p.blind
+    s.run(items, 60)
+    assert not s.p.blind and s.level(200) == P and s.level(700) == P and s.unsure(200) and s.level(1000) == N
+    gap = [e for e in s.p.log() if e["kind"] == "gap"]
+    assert len(gap) == 1 and f"{(dark + 1) / 30:.1f} s" in gap[0]["text"]
+
+
+def test_clearing_the_counter_by_hand_is_not_a_gap():
+    s = Scene().run([plate(200), fork(500)], 30)
+    s.run([plate(200), fork(500)], 10, hand(150, 50, 500, 670)).run([], 90).run([fork(500)], 30)
+    assert not [e for e in s.p.log() if e["kind"] == "gap"]
