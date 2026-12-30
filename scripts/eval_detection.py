@@ -4,7 +4,7 @@ Two label sources on the same held out images:
   lvis  LVIS labels, all 6 classes. Per class, only images where LVIS checked that class are scored, and
         unmatched detections in images marked not exhaustive are ignored.
   coco  COCO labels, exhaustive, 5 classes (COCO has no plate).
-Plus one frame per second of the synthetic test clips, scored against the rendered truth. Objects less than 30% visible
+Plus one frame per second of the synthetic test half and final set, scored against the rendered truth. Objects less than 30% visible
 are ignored. The fine tuned model saw other scenes from the same renderer, so its synthetic score is optimistic.
 Writes results/detection.json.
 """
@@ -109,7 +109,7 @@ def load_synthetic():
     frames, real, hidden = {}, {n: defaultdict(list) for n in OBJECTS}, {n: defaultdict(list) for n in OBJECTS}
     for path in sorted((ROOT / "data/scenes").rglob("*.json")):
         clip = json.loads(path.read_text())
-        if clip["split"] != "test":
+        if clip["split"] == "tune":
             continue
         capture = cv2.VideoCapture(str(path.with_suffix(".mp4")))
         for f in range(15, len(clip["frames"]), 30):
@@ -151,10 +151,9 @@ def detect(weights, images):
     model = YOLO(str(ROOT / weights))
     keep = {k: v for k, v in model.names.items() if v in OBJECTS}
     dets = {n: defaultdict(list) for n in keep.values()}
-    paths = [str(RAW / "val2017" / f"{i:012d}.jpg") for i in images]
-    for r in model.predict(paths, stream=True, conf=0.001, imgsz=640, max_det=300, classes=list(keep), verbose=False,
-                           device=0 if torch.cuda.is_available() else "cpu", batch=16):
-        i = int(Path(r.path).stem)
+    for i in images:    # one at a time, because a list of paths is loaded into memory as a whole
+        r = model.predict(str(RAW / "val2017" / f"{i:012d}.jpg"), conf=0.001, imgsz=640, classes=list(keep), verbose=False,
+                          device=0 if torch.cuda.is_available() else "cpu")[0]
         for box, s, c in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist(), r.boxes.cls.tolist()):
             dets[keep[int(c)]][i].append((s, [box[0], box[1], box[2] - box[0], box[3] - box[1]]))
     return dets

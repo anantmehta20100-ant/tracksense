@@ -35,26 +35,26 @@
   "outcomes": 8
  },
  "test": {
-  "clips": 17,
-  "true_contacts": 19,
-  "tp": 19,
-  "fp": 0,
-  "fn": 0,
-  "precision": 1.0,
-  "recall": 1.0,
-  "f1": 1.0,
-  "items": {
-   "should_be_contaminated": 24,
-   "false_clear": 0,
-   "not_found": 0,
-   "only_possible": 4,
-   "should_be_clear": 18,
-   "false_alarm": 0
+  "all": {
+   "clips": 17,
+   "true_contacts": 19,
+   "tp": 19,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "items": {
+    "should_be_contaminated": 24,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 18,
+    "false_alarm": 0
+   },
+   "outcomes_correct": 7,
+   "outcomes": 7
   },
-  "outcomes_correct": 5,
-  "outcomes": 7
- },
- "test_by_group": {
   "moving": {
    "clips": 5,
    "true_contacts": 0,
@@ -81,11 +81,11 @@
     "should_be_contaminated": 20,
     "false_clear": 0,
     "not_found": 0,
-    "only_possible": 4,
+    "only_possible": 0,
     "should_be_clear": 10,
     "false_alarm": 0
    },
-   "outcomes_correct": 3,
+   "outcomes_correct": 5,
    "outcomes": 5
   },
   "near_miss": {
@@ -120,6 +120,94 @@
    },
    "outcomes_correct": 2,
    "outcomes": 2
+  }
+ },
+ "final": {
+  "all": {
+   "clips": 25,
+   "true_contacts": 40,
+   "tp": 40,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "items": {
+    "should_be_contaminated": 50,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 2,
+    "should_be_clear": 40,
+    "false_alarm": 0
+   },
+   "outcomes_correct": 14,
+   "outcomes": 15
+  },
+  "moving": {
+   "clips": 5,
+   "true_contacts": 0,
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "precision": 0.0,
+   "recall": 0.0,
+   "f1": 0.0,
+   "items": {},
+   "outcomes_correct": 0,
+   "outcomes": 0
+  },
+  "contact_chain": {
+   "clips": 10,
+   "true_contacts": 30,
+   "tp": 30,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "items": {
+    "should_be_contaminated": 40,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 2,
+    "should_be_clear": 20,
+    "false_alarm": 0
+   },
+   "outcomes_correct": 9,
+   "outcomes": 10
+  },
+  "near_miss": {
+   "clips": 5,
+   "true_contacts": 0,
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "precision": 0.0,
+   "recall": 0.0,
+   "f1": 0.0,
+   "items": {},
+   "outcomes_correct": 0,
+   "outcomes": 0
+  },
+  "wrong_order": {
+   "clips": 5,
+   "true_contacts": 10,
+   "tp": 10,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "items": {
+    "should_be_contaminated": 10,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 20,
+    "false_alarm": 0
+   },
+   "outcomes_correct": 5,
+   "outcomes": 5
   }
  },
  "test_rows": [
@@ -188,21 +276,21 @@
    ],
    "final": {
     "plate_a": "CONTAMINATED",
-    "plate_b": "POSSIBLE",
+    "plate_b": "CONTAMINATED",
     "bowl": "CONTAMINATED",
     "cup": "NONE",
     "spoon": "NONE",
-    "fork": "POSSIBLE"
+    "fork": "CONTAMINATED"
    },
    "items": {
     "should_be_contaminated": 4,
     "false_clear": 0,
     "not_found": 0,
-    "only_possible": 2,
+    "only_possible": 0,
     "should_be_clear": 2,
     "false_alarm": 0
    },
-   "outcome_correct": false
+   "outcome_correct": true
   },
   {
    "clip": "contact_chain_03",
@@ -281,21 +369,21 @@
    ],
    "final": {
     "plate_a": "CONTAMINATED",
-    "plate_b": "POSSIBLE",
+    "plate_b": "CONTAMINATED",
     "bowl": "CONTAMINATED",
     "cup": "NONE",
     "spoon": "NONE",
-    "fork": "POSSIBLE"
+    "fork": "CONTAMINATED"
    },
    "items": {
     "should_be_contaminated": 4,
     "false_clear": 0,
     "not_found": 0,
-    "only_possible": 2,
+    "only_possible": 0,
     "should_be_clear": 2,
     "false_alarm": 0
    },
-   "outcome_correct": false
+   "outcome_correct": true
   },
   {
    "clip": "contact_chain_09",
@@ -439,6 +527,568 @@
    "outcome_correct": true
   }
  ],
+ "final_rows": [
+  {
+   "clip": "moving_100",
+   "group": "moving",
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": []
+  },
+  {
+   "clip": "moving_101",
+   "group": "moving",
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": []
+  },
+  {
+   "clip": "moving_102",
+   "group": "moving",
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": []
+  },
+  {
+   "clip": "moving_103",
+   "group": "moving",
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": []
+  },
+  {
+   "clip": "moving_104",
+   "group": "moving",
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": []
+  },
+  {
+   "clip": "contact_chain_100",
+   "group": "contact_chain",
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    0.03,
+    0.0,
+    0.0
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "CONTAMINATED",
+    "bowl": "CONTAMINATED",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 4,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 2,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  },
+  {
+   "clip": "contact_chain_101",
+   "group": "contact_chain",
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    -0.03,
+    -0.03,
+    -0.03
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "CONTAMINATED",
+    "bowl": "CONTAMINATED",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 4,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 2,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  },
+  {
+   "clip": "contact_chain_102",
+   "group": "contact_chain",
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    -0.03,
+    0.0,
+    -0.03
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "CONTAMINATED",
+    "bowl": "CONTAMINATED",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 4,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 2,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  },
+  {
+   "clip": "contact_chain_103",
+   "group": "contact_chain",
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    -0.03,
+    -0.03,
+    -0.03
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "CONTAMINATED",
+    "bowl": "CONTAMINATED",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 4,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 2,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  },
+  {
+   "clip": "contact_chain_104",
+   "group": "contact_chain",
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    0.0,
+    0.0,
+    -0.03
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "CONTAMINATED",
+    "bowl": "CONTAMINATED",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 4,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 2,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  },
+  {
+   "clip": "contact_chain_105",
+   "group": "contact_chain",
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    -0.03,
+    -0.03,
+    -0.03
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "CONTAMINATED",
+    "bowl": "CONTAMINATED",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 4,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 2,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  },
+  {
+   "clip": "contact_chain_106",
+   "group": "contact_chain",
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    0.0,
+    -0.03,
+    0.37
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "CONTAMINATED",
+    "bowl": "CONTAMINATED",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 4,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 2,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  },
+  {
+   "clip": "contact_chain_107",
+   "group": "contact_chain",
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    -0.03,
+    0.0,
+    0.0
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "POSSIBLE",
+    "bowl": "CONTAMINATED",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "POSSIBLE"
+   },
+   "items": {
+    "should_be_contaminated": 4,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 2,
+    "should_be_clear": 2,
+    "false_alarm": 0
+   },
+   "outcome_correct": false
+  },
+  {
+   "clip": "contact_chain_108",
+   "group": "contact_chain",
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    0.0,
+    0.0,
+    0.03
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "CONTAMINATED",
+    "bowl": "CONTAMINATED",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 4,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 2,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  },
+  {
+   "clip": "contact_chain_109",
+   "group": "contact_chain",
+   "tp": 3,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "CONTAMINATED",
+    "bowl": "CONTAMINATED",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 4,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 2,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  },
+  {
+   "clip": "near_miss_100",
+   "group": "near_miss",
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": []
+  },
+  {
+   "clip": "near_miss_101",
+   "group": "near_miss",
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": []
+  },
+  {
+   "clip": "near_miss_102",
+   "group": "near_miss",
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": []
+  },
+  {
+   "clip": "near_miss_103",
+   "group": "near_miss",
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": []
+  },
+  {
+   "clip": "near_miss_104",
+   "group": "near_miss",
+   "tp": 0,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": []
+  },
+  {
+   "clip": "wrong_order_100",
+   "group": "wrong_order",
+   "tp": 2,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    0.0,
+    0.0
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "NONE",
+    "bowl": "NONE",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 2,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 4,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  },
+  {
+   "clip": "wrong_order_101",
+   "group": "wrong_order",
+   "tp": 2,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    0.0,
+    0.0
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "NONE",
+    "bowl": "NONE",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 2,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 4,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  },
+  {
+   "clip": "wrong_order_102",
+   "group": "wrong_order",
+   "tp": 2,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    0.0,
+    0.0
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "NONE",
+    "bowl": "NONE",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 2,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 4,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  },
+  {
+   "clip": "wrong_order_103",
+   "group": "wrong_order",
+   "tp": 2,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    -0.03,
+    0.0
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "NONE",
+    "bowl": "NONE",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 2,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 4,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  },
+  {
+   "clip": "wrong_order_104",
+   "group": "wrong_order",
+   "tp": 2,
+   "fp": 0,
+   "fn": 0,
+   "wrong": [],
+   "missed": [],
+   "delays": [
+    0.0,
+    -0.03
+   ],
+   "final": {
+    "plate_a": "CONTAMINATED",
+    "plate_b": "NONE",
+    "bowl": "NONE",
+    "cup": "NONE",
+    "spoon": "NONE",
+    "fork": "CONTAMINATED"
+   },
+   "items": {
+    "should_be_contaminated": 2,
+    "false_clear": 0,
+    "not_found": 0,
+    "only_possible": 0,
+    "should_be_clear": 4,
+    "false_alarm": 0
+   },
+   "outcome_correct": true
+  }
+ ],
  "tune_problems": [],
  "grid": [
   {
@@ -461,9 +1111,9 @@
     "start": 0.1,
     "share": 0.6
    },
-   "precision": 0.955,
+   "precision": 1.0,
    "recall": 1.0,
-   "f1": 0.977,
+   "f1": 1.0,
    "items": {
     "should_be_contaminated": 26,
     "false_clear": 0,
@@ -479,9 +1129,9 @@
     "start": 0.1,
     "share": 0.7
    },
-   "precision": 0.955,
+   "precision": 1.0,
    "recall": 1.0,
-   "f1": 0.977,
+   "f1": 1.0,
    "items": {
     "should_be_contaminated": 26,
     "false_clear": 0,
@@ -497,9 +1147,9 @@
     "start": 0.1,
     "share": 0.8
    },
-   "precision": 0.955,
+   "precision": 1.0,
    "recall": 1.0,
-   "f1": 0.977,
+   "f1": 1.0,
    "items": {
     "should_be_contaminated": 26,
     "false_clear": 0,
@@ -623,9 +1273,9 @@
     "start": 0.1,
     "share": 0.6
    },
-   "precision": 0.955,
+   "precision": 1.0,
    "recall": 1.0,
-   "f1": 0.977,
+   "f1": 1.0,
    "items": {
     "should_be_contaminated": 26,
     "false_clear": 0,
@@ -641,9 +1291,9 @@
     "start": 0.1,
     "share": 0.7
    },
-   "precision": 0.955,
+   "precision": 1.0,
    "recall": 1.0,
-   "f1": 0.977,
+   "f1": 1.0,
    "items": {
     "should_be_contaminated": 26,
     "false_clear": 0,
@@ -659,9 +1309,9 @@
     "start": 0.1,
     "share": 0.8
    },
-   "precision": 0.955,
+   "precision": 1.0,
    "recall": 1.0,
-   "f1": 0.977,
+   "f1": 1.0,
    "items": {
     "should_be_contaminated": 26,
     "false_clear": 0,
@@ -785,9 +1435,9 @@
     "start": 0.1,
     "share": 0.6
    },
-   "precision": 0.955,
+   "precision": 1.0,
    "recall": 1.0,
-   "f1": 0.977,
+   "f1": 1.0,
    "items": {
     "should_be_contaminated": 26,
     "false_clear": 0,
@@ -803,9 +1453,9 @@
     "start": 0.1,
     "share": 0.7
    },
-   "precision": 0.955,
+   "precision": 1.0,
    "recall": 1.0,
-   "f1": 0.977,
+   "f1": 1.0,
    "items": {
     "should_be_contaminated": 26,
     "false_clear": 0,
@@ -821,9 +1471,9 @@
     "start": 0.1,
     "share": 0.8
    },
-   "precision": 0.955,
+   "precision": 1.0,
    "recall": 1.0,
-   "f1": 0.977,
+   "f1": 1.0,
    "items": {
     "should_be_contaminated": 26,
     "false_clear": 0,
@@ -947,9 +1597,9 @@
     "start": 0.1,
     "share": 0.6
    },
-   "precision": 0.955,
+   "precision": 1.0,
    "recall": 1.0,
-   "f1": 0.977,
+   "f1": 1.0,
    "items": {
     "should_be_contaminated": 26,
     "false_clear": 0,
@@ -965,9 +1615,9 @@
     "start": 0.1,
     "share": 0.7
    },
-   "precision": 0.955,
+   "precision": 1.0,
    "recall": 1.0,
-   "f1": 0.977,
+   "f1": 1.0,
    "items": {
     "should_be_contaminated": 26,
     "false_clear": 0,
@@ -983,9 +1633,9 @@
     "start": 0.1,
     "share": 0.8
    },
-   "precision": 0.955,
+   "precision": 1.0,
    "recall": 1.0,
-   "f1": 0.977,
+   "f1": 1.0,
    "items": {
     "should_be_contaminated": 26,
     "false_clear": 0,

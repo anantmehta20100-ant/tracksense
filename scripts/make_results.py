@@ -105,7 +105,7 @@ def main():
             f"- **Test half** (27 clips): opened once with frozen settings. That first run gave contact F1 {f['f1']}, {fi['id_switches_per_10']} ID switches per 10 occlusions, "
             f"and {f['outcomes_correct']} of {f['outcomes']} outcomes fully correct. The faults it showed led to two more rules in the tracker, "
             "so the test half table above is no longer independent.\n"
-            "- **Final set** (35 clips): rendered afterwards with new layouts and motion. It was scored once with the code of commit FREEZE and nothing was changed after that."
+            "- **Final set** (35 clips): rendered afterwards with new layouts and motion. It was scored once with the code of commit `d1cb29f` and nothing was changed after that."
             " It uses the same photo cutouts as the other clips, so it does not test unseen kinds of dishes.\n"]
 
     out += ["# Part 3: speed\n", "Full pipeline from decoding to the drawn frame, on a synthetic 1280x720 clip.\n", fps_table(fps)]
