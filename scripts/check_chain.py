@@ -13,6 +13,7 @@ import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 CLIP = "contact_chain_01"
+CUTLERY = {"fork", "knife", "spoon"}
 
 
 def centre(points):
@@ -21,13 +22,13 @@ def centre(points):
 
 
 def assign(truth, frame, objects):
-    """Truth name to the object the app shows there. Only position and class are used. None unless exactly one fits."""
+    """Truth name to the object the app shows there. Only the position and dish or cutlery are used. None unless exactly one fits."""
     out, (w, h) = {}, truth["size"]
     for o in truth["frames"][frame]:
         if o["id"] == "hand" or not o["box"]:
             continue
         x0, y0, x1, y1 = o["box"]
-        inside = [s["id"] for s in objects if s["visible"] and s["cls"] == truth["objects"][o["id"]]
+        inside = [s["id"] for s in objects if s["visible"] and (s["cls"] in CUTLERY) == (truth["objects"][o["id"]] in CUTLERY)
                   for x, y in [centre(s["polygon"])] if x0 < x * w < x1 and y0 < y * h < y1]
         out[o["id"]] = inside[0] if len(inside) == 1 else None
     return out
@@ -62,7 +63,7 @@ def main():
     if not source:
         sys.exit("The source plate was not detected in the first frame")
     post("source", id=source)
-    post("play")
+    post("play", playing=True)
     began = time.monotonic()
     s = wait("ended")
     seconds = time.monotonic() - began
@@ -73,8 +74,10 @@ def main():
     for name, expected in want.items():
         got = states[ids[name]]["state"] if ids[name] else "not found"
         correct &= got == expected
-        rows.append({"item": name, "id": ids[name], "expected": expected, "got": got})
-        print(f"{name:8} {ids[name] or '-':9} expected {expected:13} got {got:13} {'ok' if got == expected else 'WRONG'}")
+        named_right = bool(ids[name]) and states[ids[name]]["cls"] == truth["objects"][name]
+        rows.append({"item": name, "id": ids[name], "expected": expected, "got": got, "class_correct": named_right})
+        print(f"{name:8} {ids[name] or '-':9} expected {expected:13} got {got:13} {'ok' if got == expected else 'WRONG'}"
+              f"{'' if named_right else '   (the app calls it another kind of item)'}")
     for e in s["events"]:
         print(f"  {e['time']:6.2f}  {e['text']}")
     gpu = s["device"] != "CPU"

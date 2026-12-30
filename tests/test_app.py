@@ -1,4 +1,5 @@
 import io
+import json
 import re
 import time
 from pathlib import Path
@@ -14,6 +15,9 @@ from tracksense.video import InputMissing, VideoFile
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = [400] * 20 + list(range(400, 270, -10)) + [270] * 25 + list(range(270, 700, 10)) + [700] * 40
+
+
+DISHES = [{"id": n, "box": d.box.tolist()} for n, d in (("plate_a", plate(60)), ("plate_b", plate(690)), ("cup", det("cup", 1100, 500, 90, 90)))]
 
 
 def fake_detector():
@@ -91,6 +95,37 @@ def test_chain_through_the_api(client):
     assert next(o for o in s["objects"] if o["id"] == "cup-1")["state_label"] == "No contact seen"
     client.post("/api/reset")
     assert set(by_state(client.get("/api/state").get_json()).values()) == {"none"}
+
+
+def test_check_chain_script_drives_the_app(client, monkeypatch, tmp_path, capsys):
+    """The script the owner runs on the laptop, against the real API with a scripted detector."""
+    import requests
+    from scripts import check_chain
+
+    class Reply:
+        def __init__(self, r):
+            self.r, self.json = r, r.get_json
+
+        def raise_for_status(self):
+            assert self.r.status_code == 200, self.r.get_json()
+
+    path = lambda url: url.replace("http://127.0.0.1:5000", "")
+    monkeypatch.setattr(requests, "get", lambda url, timeout: Reply(client.get(path(url))))
+    monkeypatch.setattr(requests, "post", lambda url, json, timeout: Reply(client.post(path(url), json=json | {"id": "demo.avi"} if "type" in json else json)))
+    first, last = SCRIPT[0], SCRIPT[-1]
+    rows = [[*DISHES, {"id": "fork", "box": fork(x, 200).box.tolist()}] for x in (first, last)]
+    folder = tmp_path / "data/scenes/contact_chain"
+    folder.mkdir(parents=True)
+    (folder / "demo.json").write_text(json.dumps({
+        "size": [1280, 720], "frames": rows, "objects": {"plate_a": "plate", "plate_b": "plate", "fork": "fork", "cup": "cup"},
+        "outcome": {"source": "plate_a", "contaminated": ["plate_a", "fork", "plate_b"], "clear": ["cup"]}}))
+    monkeypatch.setattr(check_chain, "ROOT", tmp_path)
+    monkeypatch.setattr(check_chain, "CLIP", "demo")
+    monkeypatch.setattr("sys.argv", ["check_chain.py"])
+    with pytest.raises(SystemExit) as end:
+        check_chain.main()
+    assert end.value.code == 0, capsys.readouterr().out
+    assert json.loads((tmp_path / "results/chain_check.json").read_text())["correct"]
 
 
 def test_source_marked_after_the_contact_does_not_spread_back(client):

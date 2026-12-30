@@ -80,6 +80,7 @@ Next, test it with your own webcam. Start `.\run.ps1`, then in a second window:
 ```powershell
 .venv\Scripts\python scripts\get_data.py            # photos and labels, about 5 GB
 .venv\Scripts\python make_scenes.py                 # 55 synthetic clips
+.venv\Scripts\python make_scenes.py --final         # 35 more for the final test
 .venv\Scripts\python make_scenes.py --stills 1000   # synthetic training stills
 .venv\Scripts\python scripts\train.py
 .venv\Scripts\python scripts\eval_detection.py baseline=weights/yolo26n-seg.pt finetuned=weights/tracksense-seg.pt

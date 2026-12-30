@@ -1,0 +1,17 @@
+{
+ "CPU": {
+  "device": "CPU",
+  "weights": "1093f6ffe0fcc9ef",
+  "machine": "Linux",
+  "size": [
+   1280,
+   720
+  ],
+  "frames": 290,
+  "fps": 16.0,
+  "ms_p95": 74.2,
+  "detect_ms": 46.4,
+  "track_ms": 3.0,
+  "draw_ms": 9.7
+ }
+}

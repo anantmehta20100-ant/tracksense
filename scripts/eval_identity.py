@@ -111,6 +111,7 @@ def summary(rows):
         "knowable_kept": sum(not r["changed"] and not r["any_named"] for r in known),
         "knowable_needlessly_uncertain": sum(not r["changed"] and r["any_named"] for r in known),
         "knowable_changed_with_warning": sum(r["changed"] and not r["silent"] for r in known),
+        "changed_warned_or_not": sum(r["changed"] for r in rows),
         "id_missing_after": sum(r["missing"] for r in rows),
     }
 

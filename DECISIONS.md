@@ -53,3 +53,13 @@ Choices made while the owner was away, with the reason for each.
 32. **An untouched item in plain sight keeps its ID**, even when the detector changes its mind about the class. Bowl and plate are easily mixed up from above.
 33. **Steady but weak detections are shown after about a second.** An item that is never shown is an item nobody is warned about.
 34. **No usage data leaves the computer.** Ultralytics and OpenVINO send analytics by default. Both are switched off.
+35. **An item held at the fingertips counts as in that hand**, even if only its head is outlined. A forearm misread as a fork for a moment is not a new item. Both rules came from faults in the first run on the test half.
+
+## Order of testing
+
+36. **First test run.** Settings were frozen in commit `a48fa5c` and the test half was opened once. Its result is kept in `results/first_test_run.json` and quoted in RESULTS.md. It led to decision 35, so the test half stopped being independent.
+37. **A final set of 35 new clips** (`make_scenes.py --final`) was then rendered and scored with frozen code (commit `d1cb29f`). The tracker was not changed after that, although one clip ends too cautiously. The clips use the same photo cutouts as the others.
+38. **No GRU.** SPEC.md asks for one only if contact F1 on synthetic clips stays below 0.85. It is above that.
+39. **No colour marker mode.** SPEC.md asks for it only if the ID switch target is missed. Under the scoring rule in TEST_DATA.md, where "uncertain" is the correct output when both forks were hidden, it is met. RESULTS.md also shows the count without that rule, which is higher than the target. Markers would be the way to lower it.
+40. **ReID is off.** On the final set it gave the same result as the hand aware layer without it, and it costs time.
+41. **The fine tuned model is used although it is weaker on COCO photos.** It scores below the baseline on every shared class there, probably because six epochs on 2981 images overwrite part of what the baseline learned from the full COCO set. The baseline cannot be used alone, because it has no plate class. On the synthetic top down clips the fine tuned model is much better for most classes. Which one is better in a real kitchen is unknown.
