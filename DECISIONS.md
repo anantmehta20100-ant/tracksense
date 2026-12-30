@@ -57,9 +57,15 @@ Choices made while the owner was away, with the reason for each.
 
 ## Order of testing
 
-36. **First test run.** Settings were frozen in commit `a48fa5c` and the test half was opened once. Its result is kept in `results/first_test_run.json` and quoted in RESULTS.md. It led to decision 35, so the test half stopped being independent.
-37. **A final set of 35 new clips** (`make_scenes.py --final`) was then rendered and scored with frozen code (commit `d1cb29f`). The tracker was not changed after that, although one clip ends too cautiously. The clips use the same photo cutouts as the others.
-38. **No GRU.** SPEC.md asks for one only if contact F1 on synthetic clips stays below 0.85. It is above that.
-39. **No colour marker mode.** SPEC.md asks for it only if the ID switch target is missed. Under the scoring rule in TEST_DATA.md, where "uncertain" is the correct output when both forks were hidden, it is met. RESULTS.md also shows the count without that rule, which is higher than the target. Markers would be the way to lower it.
-40. **ReID is off.** On the final set it gave the same result as the hand aware layer without it, and it costs time.
-41. **The fine tuned model is used although it is weaker on COCO photos.** It scores below the baseline on every shared class there, probably because six epochs on 2981 images overwrite part of what the baseline learned from the full COCO set. The baseline cannot be used alone, because it has no plate class. On the synthetic top down clips the fine tuned model is much better for most classes. Which one is better in a real kitchen is unknown.
+36. **Round 1.** Settings were frozen in commit `a48fa5c` and the test half was scored once. That led to decision 35, so those clips stopped being independent.
+37. **Round 2.** 35 new clips (`make_scenes.py --round 2`) were scored once with commit `d1cb29f`. Afterwards two reviews attacked the app with scripted scenes and found silent mistakes that no clip had shown, so the tracker was reworked and a third set was needed.
+38. **Final set.** 35 more clips (`make_scenes.py --round 3`) were rendered and left alone until the reworked code was frozen. The results of all rounds are in RESULTS.md. `results/frozen_runs.json` keeps the older ones.
+39. **Contacts of items without an ID are recorded at once** under a provisional name and move over when the ID is known. Before, a contact in that gap was lost.
+40. **Doubts are dated back** to the moment the mix up may have happened, not to when it was noticed. Contacts in between count for both items.
+41. **Random scripted scenes** (`scripts/stress_identity.py`) search for the worst error, a source that ends as clean without a warning. The rendered clips are too few to find rare cases.
+42. **Two detector formats.** Rounds 1 and 2 used an OpenVINO copy for speed. Its outlines differ slightly, so everything since uses the same PyTorch file as the app.
+43. **JetBrains Mono for the labels in the video** is shipped in `assets/` with its licence, because OpenCV cannot draw it and Windows does not have it.
+44. **No GRU.** SPEC.md asks for one only if contact F1 on synthetic clips stays below 0.85. It is above that.
+45. **No colour marker mode.** SPEC.md asks for it only if the ID switch target is missed. Under the scoring rule in TEST_DATA.md, where "uncertain" is the correct output when both forks were hidden, it is met. RESULTS.md also shows the count without that rule, which is higher than the target. Markers would be the way to lower it.
+46. **ReID is off.** On the final set it gave the same result as the hand aware layer without it, and it costs time.
+47. **The fine tuned model is used although it is weaker on COCO photos.** It scores below the baseline on every shared class there, probably because six epochs on 2981 images overwrite part of what the baseline learned from the full COCO set. The baseline cannot be used alone, because it has no plate class. On the synthetic top down clips the fine tuned model is much better for most classes. Which one is better in a real kitchen is unknown.

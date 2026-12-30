@@ -56,9 +56,10 @@ Next, test it with your own webcam. Start `.\run.ps1`, then in a second window:
 ## Limits
 
 - **Touching and hovering look the same from above.** The camera cannot see height. An item held just over another counts as a contact. Each contact has a confidence, which is a score and not a probability.
-- **What the camera cannot see, it cannot report.** Contacts under a hand, crumbs, splashes, drips, shared oil and food itself are not tracked.
+- **What the camera cannot see, it cannot report.** A contact that a hand or arm hides the whole time, crumbs, splashes, drips, shared oil and food itself are not tracked.
 - **Only fork, knife, spoon, bowl, cup and plate are known.** Pans, boards, glasses, bags and cloths are not.
 - **Accuracy in a real kitchen is untested** until you run `live_check.py`. [RESULTS.md](RESULTS.md) has photo and synthetic numbers.
+- Touches shorter than 0.2 seconds are ignored.
 - Contacts from before you marked a source are not counted, unless the items are still touching.
 - Moving the camera breaks the tracking. Press Reset and mark the source again.
 
@@ -80,13 +81,15 @@ Next, test it with your own webcam. Start `.\run.ps1`, then in a second window:
 ```powershell
 .venv\Scripts\python scripts\get_data.py            # photos and labels, about 5 GB
 .venv\Scripts\python make_scenes.py                 # 55 synthetic clips
-.venv\Scripts\python make_scenes.py --final         # 35 more for the final test
+.venv\Scripts\python make_scenes.py --round 2       # 35 more for the second test
+.venv\Scripts\python make_scenes.py --round 3       # 35 more for the final test
 .venv\Scripts\python make_scenes.py --stills 1000   # synthetic training stills
-.venv\Scripts\python scripts\train.py
+.venv\Scripts\python scripts\train.py               # saves weights/finetuned.pt, the app keeps its own model
 .venv\Scripts\python scripts\eval_detection.py baseline=weights/yolo26n-seg.pt finetuned=weights/tracksense-seg.pt
 .venv\Scripts\python scripts\cache_detections.py
 .venv\Scripts\python scripts\eval_identity.py
 .venv\Scripts\python scripts\eval_contact.py
+.venv\Scripts\python scripts\stress_identity.py
 .venv\Scripts\python scripts\bench_fps.py
 .venv\Scripts\python scripts\make_results.py
 ```
