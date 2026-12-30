@@ -1,0 +1,14 @@
+@import '@fontsource/dm-serif-display/latin-400.css';
+@import '@fontsource/dm-sans/latin-400.css';
+@import '@fontsource/dm-sans/latin-500.css';
+@import '@fontsource/jetbrains-mono/latin-400.css';
+@import 'tailwindcss';
+
+@theme {
+  --color-paper: #f5f2eb;
+  --color-ink: #0d0d0d;
+  --color-accent: #c8502a;
+  --font-serif: 'DM Serif Display', Georgia, serif;
+  --font-sans: 'DM Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}

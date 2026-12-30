@@ -143,6 +143,17 @@ def test_unreadable_video_reports_an_error(client, clip_dir):
     open_demo(client)
 
 
+def test_detector_that_cannot_load_is_reported():
+    def load():
+        raise FileNotFoundError("weights are missing")
+    engine = Engine(load)
+    engine.thread.join(5)
+    assert engine.state()["status"] == "error" and "weights are missing" in engine.state()["message"]
+    with pytest.raises(ValueError, match="weights are missing"):
+        engine.open("file", "a", "a", "a")
+    assert engine.state()["status"] == "error"
+
+
 def test_other_websites_are_refused(client):
     assert client.post("/api/reset", headers={"Origin": "https://example.com"}).status_code == 403
     assert client.get("/api/state", headers={"Host": "evil.example"}).status_code == 403

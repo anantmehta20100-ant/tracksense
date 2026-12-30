@@ -77,10 +77,12 @@ def appearance(frame, polygon):
 class Detector:
     def __init__(self, weights, confidence=0.1, device=None):
         import torch
-        from ultralytics import YOLO
+        from ultralytics import YOLO, settings
+        if settings["sync"]:
+            settings.update({"sync": False})  # no usage analytics
         self.device = device or ("cuda:0" if torch.cuda.is_available() else "cpu")
         self.label = torch.cuda.get_device_name(0) if self.device.startswith("cuda") else "CPU"
-        self.model = YOLO(str(weights))
+        self.model = YOLO(str(weights), task="segment")
         self.names = {i: n for i, n in self.model.names.items() if n in CLASSES}
         if HAND not in self.names.values() or "fork" not in self.names.values():
             raise ValueError(f"{weights} does not detect the TrackSense classes")
@@ -89,7 +91,7 @@ class Detector:
 
     def __call__(self, frame, looks=False):
         r = self.model.predict(frame, conf=self.confidence, classes=list(self.names), device=self.device, imgsz=640,
-                               half=self.device != "cpu", verbose=False)[0]
+                               quantize=None if self.device == "cpu" else 16, verbose=False)[0]
         if r.masks is None:
             return []
         dets = []

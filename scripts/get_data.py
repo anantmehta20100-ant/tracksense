@@ -3,6 +3,7 @@
 Training labels: fork, knife, spoon, bowl, cup and person come from COCO, which labels them exhaustively.
 Plate comes from LVIS. Only images where LVIS says plate is fully labelled or verified absent are used.
 No image from COCO val2017 (LVIS minival) is ever used for training.
+With --cutouts, download only the photos that make_scenes.py needs.
 """
 import json
 import random
@@ -14,7 +15,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
-from ultralytics.data.converter import merge_multi_segment
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -65,13 +65,23 @@ def polygon_line(cls, polygons, w, h):
     if not parts:
         return None
     if len(parts) > 1:
+        from ultralytics.data.converter import merge_multi_segment
         points = [xy for seg in merge_multi_segment(parts) for xy in seg.tolist()]
     else:
         points = list(zip(parts[0][::2], parts[0][1::2]))
     return f"{cls} " + " ".join(f"{min(max(x / w, 0), 1):.5f} {min(max(y / h, 0), 1):.5f}" for x, y in points)
 
 
+def fetch_cutouts():
+    """Only the photos needed to render the synthetic clips, about 25 MB."""
+    items = json.loads((ROOT / "assets/cutouts.json").read_text())
+    for split in ("train2017", "val2017"):
+        fetch_images(sorted({f"{i['image']:012d}.jpg" for i in items if i["split"] == split}), split)
+
+
 def main():
+    if "--cutouts" in sys.argv:
+        return fetch_cutouts()
     if shutil.disk_usage(ROOT).free < 15e9:
         sys.exit("Need at least 15 GB free.")
     unzip(f"{LVIS}/lvis_v1_val.json.zip", "lvis_v1_val.json")

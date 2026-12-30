@@ -28,7 +28,7 @@ class Engine:
         self.status, self.message, self.device = "loading", "Loading the detector", ""
         self.frame, self.jpeg, self.version = None, None, 0
         self.stamps = deque(maxlen=30)
-        self.closed, self.offset = False, 0.0
+        self.closed, self.broken, self.offset = False, False, 0.0
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
@@ -36,6 +36,8 @@ class Engine:
 
     def open(self, kind, id, name, target):
         with self.changed:
+            if self.broken:
+                raise ValueError(self.message)
             self.request = {"type": kind, "id": id, "name": name, "target": target}
             self.status, self.message = "loading", f"Opening {name}"
             self.changed.notify_all()
@@ -117,6 +119,7 @@ class Engine:
         except Exception as e:
             traceback.print_exc()
             with self.lock:
+                self.broken = True
                 self.status, self.message = "error", f"Could not load the detector: {e}"
             return
         with self.lock:
