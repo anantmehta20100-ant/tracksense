@@ -21,16 +21,15 @@ def centre(points):
 
 
 def assign(truth, frame, objects):
-    """Truth name to the object the app shows there. Only position and class are used. None when nothing is there."""
+    """Truth name to the object the app shows there. Only position and class are used. None unless exactly one fits."""
     out, (w, h) = {}, truth["size"]
     for o in truth["frames"][frame]:
         if o["id"] == "hand" or not o["box"]:
             continue
         x0, y0, x1, y1 = o["box"]
-        x, y = (x0 + x1) / 2 / w, (y0 + y1) / 2 / h
-        near = [(abs(a - x) + abs(b - y), s["id"]) for s in objects
-                if s["visible"] and s["cls"] == truth["objects"][o["id"]] for a, b in [centre(s["polygon"])]]
-        out[o["id"]] = min(near)[1] if near and min(near)[0] < 0.06 else None
+        inside = [s["id"] for s in objects if s["visible"] and s["cls"] == truth["objects"][o["id"]]
+                  for x, y in [centre(s["polygon"])] if x0 < x * w < x1 and y0 < y * h < y1]
+        out[o["id"]] = inside[0] if len(inside) == 1 else None
     return out
 
 

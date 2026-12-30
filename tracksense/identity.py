@@ -22,7 +22,7 @@ SCALE = 1 / 8
 
 @dataclass
 class IdentityConfig:
-    high: float = 0.30          # ByteTrack: confident detection
+    high: float = 0.25          # ByteTrack: confident detection
     low: float = 0.10           # ByteTrack: weak detection, only extends a track
     match: float = 0.80         # ByteTrack: maximum association cost
     pad: float = 0.25           # boxes grow by this share of object size for overlap matching, so thin objects can move fast
@@ -289,7 +289,7 @@ class IdentityTracker:
             w.past.update({t.id: t for t in found})
             alike = [t for t in found if classes(t.votes) & classes(w.votes)]
             unclear = found and (not alike or len({main_class(t.votes) for t in found}) > 1)
-            solid = w.solid and w.hits >= c.solid_frames
+            solid = w.solid and w.hits >= c.solid_frames and w.confidence / w.hits >= c.birth_confidence
             if unclear and not solid and w.age < 2 * c.settle_frames:
                 continue
             options[key] = found if unclear and not solid else alike
@@ -334,10 +334,18 @@ class IdentityTracker:
             steady = w.hits >= c.steady_frames and confidence >= c.steady_confidence
             if not steady and (w.hits < c.birth_frames * (4 if touching else 1) or confidence < c.birth_confidence):
                 continue
-            if any(GROUP[t.cls] == GROUP[w.det.cls] and box_iou(t.det.box, w.det.box) > 0.6 for t in self.visible()):
+            others = [t.det for t in self.visible() if GROUP[t.cls] == GROUP[w.det.cls]]
+            if any(box_iou(d.box, w.det.box) > 0.6 for d in others):
+                continue
+            if confidence < c.birth_confidence and any(self._part_of(w.det, d) for d in others):
                 continue
             lost += self._birth(key, w, hidden, time)
         return lost
+
+    def _part_of(self, det, other):
+        """A faint detection on top of a known item is most likely that item, misread."""
+        spot, item = raster([det.polygon], self.size, SCALE), grow(raster([other.polygon], self.size, SCALE), 1)
+        return (spot & item).sum() >= 0.7 * max(1, spot.sum())
 
     def _birth(self, key, w, hidden, time):
         cls = main_class(w.votes)

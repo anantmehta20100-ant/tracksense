@@ -233,3 +233,19 @@ def test_a_box_around_two_forks_does_not_lead_the_id_to_the_neighbour():
     s.run([fork(382)], 30, cover(300))
     s.run([det("fork", 300, 300, 112, 200, 0.5)], 1).run([fork(300)], 2).run([fork(300), fork(382)], 40)
     assert s.level(300) == C or s.unsure(300) and s.unsure(382)
+
+
+def test_a_faint_misread_on_return_is_not_a_clean_new_item():
+    s = Scene().run([fork(300), fork(370)], 15)
+    s.mark(300)
+    s.run([], 40, cover(300, 140))
+    s.run([fork(300), det("spoon", 370, 300, 30, 200, 0.33)], 90)
+    assert s.level(370) != N and s.unsure(370)
+
+
+def test_a_faint_item_on_top_of_a_known_one_is_ignored():
+    s = Scene().run([det("spoon", 300, 300, 40, 200)], 10)
+    for _ in range(60):
+        s.p.step(s.f / 30, [det("spoon", 300, 300, 40, 200), det("fork", 316, 303, 28, 130, 0.35)])
+        s.f += 1
+    assert len(s.p.identity.tracks) == 1

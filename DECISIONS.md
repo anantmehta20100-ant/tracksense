@@ -16,7 +16,7 @@ Choices made while the owner was away, with the reason for each.
 7. **No test leaks.** COCO val2017 is used only for testing. Training photos and training cutouts come from train2017.
 8. **Cutouts** skip photos with a no derivatives licence. LVIS plate outlines leave out the food, so plates use the convex hull.
 9. **1000 synthetic stills are part of the training set.** The baseline barely sees plates and top down cutlery on a counter. The stills use other cutouts and layouts than the test clips but the same renderer, so synthetic scores are optimistic.
-10. **Occlusion scoring.** One visit of the hand is one occlusion, five per fork clip. A first version of the ground truth split some visits in two and dropped others. A review found it, and the stored events were rebuilt from the same clips. A warning counts only if it names the forks concerned at the right time. A lucky unflagged guess counts as an error when both forks were hidden.
+10. **Occlusion scoring.** One visit of the hand is one occlusion, five per fork clip. A first version of the ground truth split some visits in two and dropped others. A review found it, and the stored events were rebuilt from the same clips. A warning counts only if it names the forks concerned at the right time. A lucky unflagged guess counts as an error when both forks were hidden. An item counts as found when the boxes agree, or when the app outlines only a part of it, like the bowl of a spoon.
 
 ## Detection
 

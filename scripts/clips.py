@@ -29,12 +29,19 @@ def load(groups, tag="finetuned"):
     return clips
 
 
-def match(boxes, seen, threshold=0.4):
+def fits(box, seen):
+    """The same object: the boxes agree, or the detector outlined only a part of it, like the bowl of a spoon."""
+    lo, hi = np.maximum(box[:2], seen[:2]), np.minimum(box[2:], seen[2:])
+    both, own, part = np.prod(np.clip(hi - lo, 0, None)), np.prod(box[2:] - box[:2]), np.prod(seen[2:] - seen[:2])
+    return both >= 0.4 * (own + part - both) or (both >= 0.8 * part and both >= 0.25 * own)
+
+
+def match(boxes, seen):
     """Best predicted ID for every true object in one frame. seen = [(id, box)]"""
     out = {}
     for name, box in boxes.items():
         best = max(seen, key=lambda s: box_iou(box, s[1]), default=None)
-        if best is not None and box_iou(box, best[1]) >= threshold:
+        if best is not None and fits(box, best[1]):
             out[name] = best[0]
     return out
 
