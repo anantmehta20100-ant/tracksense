@@ -249,3 +249,18 @@ def test_a_faint_item_on_top_of_a_known_one_is_ignored():
         s.p.step(s.f / 30, [det("spoon", 300, 300, 40, 200), det("fork", 316, 303, 28, 130, 0.35)])
         s.f += 1
     assert len(s.p.identity.tracks) == 1
+
+
+def test_a_fork_held_at_the_fingertips_and_half_outlined_stays_the_same_fork():
+    s = Scene().run([fork(300)], 15)
+    s.mark(300)
+    for x in range(300, 640, 28):       # too fast to be seen on the way
+        s.run([], 1, hand(x - 20, 420, 90))
+    s.run([det("fork", 640, 300, 30, 70)], 30, hand(620, 420, 90))
+    assert s.level(640) == C and not s.unsure(640)
+
+
+def test_an_arm_misread_as_a_fork_for_a_moment_is_not_a_new_item():
+    s = Scene().run([fork(300, 200)], 15).run([fork(300, 200)], 10, hand(280, 380, 80))
+    s.run([fork(300, 200), det("fork", 290, 520, 60, 200, 0.5)], 10).run([fork(300, 200)], 10)
+    assert list(s.p.identity.tracks) == ["fork-1"]

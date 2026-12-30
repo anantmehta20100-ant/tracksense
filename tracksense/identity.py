@@ -30,7 +30,7 @@ class IdentityConfig:
     hold: bool = True           # remember hidden objects and use hands to explain where they went
     birth_frames: int = 5       # sightings before a new object is announced
     birth_confidence: float = 0.45
-    steady_frames: int = 30     # an object seen this often is announced at a lower confidence
+    steady_frames: int = 30     # an object seen lying still this often is announced at a lower confidence
     steady_confidence: float = 0.30
     settle_frames: int = 10     # how long to wait before choosing between look alikes that a hand still touches
     solid_frames: int = 8       # sightings needed before the class of a returning object is trusted
@@ -85,6 +85,8 @@ class Candidate:
     age: int = 0
     votes: Counter = field(default_factory=Counter)
     confidence: float = 0.0
+    rest: int = 0                                       # sightings in a row in the same place
+    first: np.ndarray | None = None                     # its box when it came to rest
     past: dict = field(default_factory=dict)            # missing objects it could have been at any time
     origin: Track | None = None
 
@@ -133,12 +135,21 @@ def spread_by_hands(reach, hands):
     return False
 
 
+def holding(spot, hands):
+    """The hand regions that touch a spot."""
+    if not (spot & hands).any():
+        return np.zeros_like(hands)
+    _, labels = cv2.connectedComponents(hands)
+    return np.isin(labels, np.unique(labels[(spot > 0) & (labels > 0)])).astype(np.uint8)
+
+
 class IdentityTracker:
     def __init__(self, size=(1280, 720), config=None):
         self.size, self.cfg = size, config or IdentityConfig()
         self.tracks, self.count = {}, Counter()
         self.last = self.previous = -1e9
         self.hands = raster([], size, SCALE)
+        self.lately = deque(maxlen=15)      # where hands were in the last frames
         self._restart()
 
     def _restart(self):
@@ -173,6 +184,7 @@ class IdentityTracker:
         """Advance one frame. Returns groups of IDs whose identity can no longer be told apart."""
         c = self.cfg
         self.hands = near_hands = grow(raster([d.polygon for d in detections if GROUP[d.cls] == 2], self.size, SCALE), c.hand_margin)
+        self.lately.append(self.hands)
         self.previous, live = self.last, {}
         for group, tracker in self.byte.items():
             dets = [d for d in detections if GROUP[d.cls] == group]
@@ -194,6 +206,9 @@ class IdentityTracker:
             w.det, w.hits = det, w.hits + 1
             w.votes[det.cls] += det.confidence
             w.confidence += det.confidence
+            if w.first is None or box_iou(w.first, det.box) < 0.6:
+                w.first, w.rest = det.box, 0
+            w.rest += 1
 
         known = {(g, t.track_id) for g, b in self.byte.items() for t in (*b.tracked_stracks, *b.lost_stracks)}
         for key in [k for k in self.link if k not in known]:
@@ -273,7 +288,12 @@ class IdentityTracker:
         if in_place or track.reach is None or track.covered < self.cfg.covered:
             return in_place
         spot = raster([det.polygon], self.size, SCALE)
-        return float((spot & track.reach).sum()) > self.cfg.overlap * max(1, spot.sum())
+        if float((spot & track.reach).sum()) > self.cfg.overlap * max(1, spot.sum()):
+            return True
+        # Held at the fingertips, an item sticks out where the hand has never been. What counts is that it is the same hand.
+        # The detector may outline only a part of it, so the rest of its known length may bridge the way to the hand.
+        unseen = max(0.0, track.size - det.diagonal)
+        return bool((holding(grow(spot, int(unseen * SCALE)), self.hands) & track.reach).any())
 
     def _touches_hand(self, det, near_hands):
         return (raster([det.polygon], self.size, SCALE) & near_hands).any()
@@ -325,13 +345,15 @@ class IdentityTracker:
                     lost.append([t.id for t in rivals])
                 self._attach(key, track, time, [t for t in self.waiting[key].past.values() if t is not track], main_class(track.votes))
 
+        # An arm whose hand is not recognised for a moment can look like cutlery.
+        lately = np.max(self.lately, axis=0)
         for key in ready:
             w = self.waiting.get(key)
             if w is None or options[key]:
                 continue
-            touching = self._touches_hand(w.det, near_hands)
+            touching = self._touches_hand(w.det, lately)
             confidence = w.confidence / w.hits
-            steady = w.hits >= c.steady_frames and confidence >= c.steady_confidence
+            steady = w.rest >= c.steady_frames and confidence >= c.steady_confidence
             if not steady and (w.hits < c.birth_frames * (4 if touching else 1) or confidence < c.birth_confidence):
                 continue
             others = [t.det for t in self.visible() if GROUP[t.cls] == GROUP[w.det.cls]]
