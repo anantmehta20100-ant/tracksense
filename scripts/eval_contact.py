@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from clips import ROOT, load, majority, match  # noqa: E402
 
 from tracksense.contact import ContactConfig  # noqa: E402
-from tracksense.graph import HANDS, Level  # noqa: E402
+from tracksense.graph import HANDS, Level, unnamed  # noqa: E402
 from tracksense.pipeline import Pipeline  # noqa: E402
 
 GROUPS = ["moving", "contact_chain", "near_miss", "wrong_order"]
@@ -47,7 +47,7 @@ def run(clip, settings):
     ends = {}
     contacts = []
     for e in sorted(pipe.graph.events, key=lambda e: e.time):
-        if HANDS in e.ids or e.kind not in (0, 3):
+        if HANDS in e.ids or e.kind not in (0, 3) or any(unnamed(i) and not pipe.graph.level(i) for i in e.ids):
             continue
         pair = frozenset(e.ids)
         if e.kind == 0:

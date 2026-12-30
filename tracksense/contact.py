@@ -59,7 +59,7 @@ class ContactDetector:
     def __init__(self, size=(1280, 720), config=None):
         self.cfg, self.size = config or ContactConfig(), size
         self.unit = size[0] / REFERENCE_WIDTH
-        self.pairs, self.steps = {}, 0
+        self.pairs, self.steps, self.late = {}, 0, []
 
     def forget(self, ids):
         """Drop everything about these objects. Returns the pairs that were in contact."""
@@ -74,8 +74,13 @@ class ContactDetector:
             other = pair[0] if pair[1] == old else pair[1]
             if other != new:
                 key = tuple(sorted((new, other)))
-                if key in self.pairs and self.pairs[key].active:
+                past = self.pairs.get(key)
+                if past and past.active:
                     ended.append(key)
+                elif past and past.near and state.near and not state.active and 0 <= state.near[0][0] - past.seen[1] <= 0.4:
+                    state.near = [n for n in past.near if n[0] < state.near[0][0]] + state.near
+                    if self._long_enough(state.near):
+                        self.late.append(self._begin(key, state))
                 self.pairs[key] = state
         return ended
 
@@ -87,7 +92,7 @@ class ContactDetector:
         assumed = pairs that must be touching although one is hidden, for example an object inside a hand.
         veiled = objects partly covered by a hand. Their outline shrinks without them moving."""
         self.steps += 1
-        started, ended = [], []
+        started, ended, self.late = self.late, [], []
         ids = sorted(shapes)
         views = {}
         for i, a in enumerate(ids):
@@ -131,16 +136,26 @@ class ContactDetector:
         if not pair.near:
             del self.pairs[a, b]
             return
-        recent = [n for n in pair.near if n[0] >= time - 2 * c.start]
-        share = sum(n[1] for n in recent) / len(recent)
-        if share < c.share:
+        if self._share(pair.near) < c.share:
             pair.near = pair.near[1:]
-        elif time - pair.near[0][0] >= c.start and gap <= c.on:
-            pair.active, pair.apart_since = True, None
-            hits = [n for n in pair.near if n[1]]
-            deep = np.median([n[2] for n in hits]) / self.unit
-            score = 0.45 + 0.35 * min(1.0, deep / 12) + 0.20 * share
-            started.append((a, b, pair.near[0][0], round(float(score * min(1.0, 0.3 + np.mean([n[3] for n in hits]))), 2)))
+        elif gap <= c.on and self._long_enough(pair.near):
+            started.append(self._begin((a, b), pair))
+
+    def _share(self, near):
+        """Share of the latest frames in which they were near."""
+        recent = [n for n in near if n[0] >= near[-1][0] - 2 * self.cfg.start]
+        return sum(n[1] for n in recent) / len(recent)
+
+    def _long_enough(self, near):
+        hits = [n[0] for n in near if n[1]]
+        return self._share(near) >= self.cfg.share and hits[-1] - hits[0] >= self.cfg.start
+
+    def _begin(self, key, pair):
+        pair.active, pair.apart_since = True, None
+        hits = [n for n in pair.near if n[1]]
+        deep = np.median([n[2] for n in hits]) / self.unit
+        score = 0.45 + 0.35 * min(1.0, deep / 12) + 0.20 * self._share(pair.near)
+        return *key, pair.near[0][0], round(float(score * min(1.0, 0.3 + np.mean([n[3] for n in hits]))), 2)
 
     def _unmoved(self, pair, a, b, shapes):
         """True when both outlines still lie inside the ones from the last touch, so they only look smaller."""

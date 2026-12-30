@@ -28,10 +28,17 @@ class Scene:
     def __init__(self, **k):
         self.p, self.f = Pipeline((1280, 720), **k), 0
 
+    fps = 30
+
     def run(self, items, frames=1, h=None):
+        hands = h if isinstance(h, list) else [h] if h else []
         for _ in range(frames):
-            seen = [s for s in (cut(d, h) if h else d for d in items) if s is not None] + ([h] if h else [])
-            self.p.step(self.f / 30, remove_duplicates(seen, (1280, 720)))
+            seen = []
+            for d in items:
+                for x in hands:
+                    d = d and cut(d, x)
+                seen += [d] if d else []
+            self.p.step(self.f / self.fps, remove_duplicates(seen + hands, (1280, 720)))
             self.f += 1
         return self
 
@@ -351,3 +358,182 @@ def test_a_camera_gap_is_logged():
     s.p.view_interrupted(3.0)
     s.run([plate(100)], 5)
     assert any("No picture for" in e["text"] for e in s.p.log())
+
+
+@pytest.mark.parametrize("grip", [0, 60, 130])
+def test_the_source_leaves_with_one_hand_while_another_rests_beside_it(grip):
+    held, rest = lambda x, y: hand(x - 45, y + grip, 120, 720), hand(440, 330, 120, 720)
+    s = Scene().run([fork(350), fork(900)], 20)
+    s.mark(350)
+    for y in range(300, 720, 30):
+        s.run([fork(350), fork(900, y)], 1, held(900, y))
+    s.run([fork(350)], 60).run([fork(350)], 20, [held(350, 300), rest])
+    way = list(range(300, 740, 30))
+    for y in way:
+        s.run([fork(350, y)] if y < 700 else [], 1, [held(350, y), rest])
+    s.run([], 30, rest)
+    for y in way[::-1]:
+        s.run([fork(700, y)] if y < 700 else [], 1, [held(700, y), rest])
+    s.run([fork(700)], 60)
+    assert s.level(700) == P and s.unsure(700)
+
+
+@pytest.mark.parametrize("under", ["fork", "bowl"])
+@pytest.mark.parametrize("grip", [110, 150])
+def test_a_dish_put_down_on_the_source_by_hand(under, grip):
+    item = fork(450, 250) if under == "fork" else det("bowl", 400, 260, 150, 150)
+    s = Scene().run([item], 20)
+    s.mark(400)
+    for y in range(700, 210, -30):
+        top = plate(370, y)
+        s.run([top] if y < 330 else [item, top], 1, hand(420, y + grip, 110, 720))
+    s.run([plate(370, 210)], 5, hand(420, 210 + grip, 110, 720)).run([plate(370, 210)], 90)
+    assert s.level(370, "plate") == C
+
+
+@pytest.mark.parametrize("item,misread", [("fork", "knife"), ("plate", "bowl"), ("bowl", "plate")])
+@pytest.mark.parametrize("speed", [10, 40])
+def test_the_source_leaves_after_the_hand_and_comes_back_misread(item, misread, speed):
+    w, h = (30, 200) if item == "fork" else (200, 200)
+    s = Scene().run([det(item, 400, 300, w, h)], 20)
+    s.mark(400)
+
+    def move(cls, ys):
+        for y in ys:
+            seen = [det(cls, 400, y, w, min(h, 720 - y))] if y < 690 else []
+            s.run(seen, 1, hand(380, y + 130, 120, 720) if y < 560 else None)
+    move(item, range(300, 740, speed))
+    s.run([], 30)
+    move(misread, range(740, 300, -speed))
+    s.run([det(misread, 400, 300, w, h)], 120)
+    assert s.level(400) == C or s.level(400) == P and s.unsure(400)
+
+
+@pytest.mark.parametrize("missed", [0, 1, 3])
+def test_new_forks_beside_a_source_that_was_only_moved_get_no_warning(missed):
+    s = Scene().run([fork(200)], 20)
+    s.mark(200)
+    s.run([], 15, cover(200, 90)).run([], missed)
+    for x in range(200, 320, 20):
+        s.run([], 1, cover(x, 90))
+    s.run([fork(320)], 90)
+    for i, x in enumerate((600, 750, 900)):
+        there = [fork(320), *(fork(v) for v in (600, 750, 900)[:i])]
+        for y in range(700, 300, -30):
+            s.run([*there, fork(x, y)] if y < 520 else there, 1, hand(x - 30, y + 110, 90, 720))
+        s.run([*there, fork(x)], 40)
+    assert s.level(320) == C and not any(s.unsure(x) or s.level(x) for x in (600, 750, 900))
+
+
+def test_marking_the_source_again_settles_what_it_was_before():
+    s = Scene().run([fork(300)], 20)
+    s.mark(300)
+    for y in range(300, 740, 30):
+        s.run([fork(300, y)] if y < 700 else [], 1, cover(300, 90) if y == 300 else hand(270, y + 60, 90, 720))
+    s.run([], 30)
+    for y in range(720, 300, -30):
+        s.run([fork(800, y)] if y < 700 else [], 1, hand(770, y + 60, 90, 720))
+    s.run([fork(800)], 60)
+    assert len(s.p.identity.tracks) == 1
+    s.mark(800)
+    s.run([fork(800), fork(200)], 60)
+    assert s.level(800) == C and s.level(200) == N
+
+
+@pytest.mark.parametrize("before", [30, 300])
+def test_an_item_that_changes_its_class_for_good_keeps_its_id_in_every_frame(before):
+    s = Scene().run([fork(300)], before)
+    s.mark(300)
+    s.run([], 30, cover(300, 140))
+    for _ in range(300):
+        s.run([det("spoon", 300, 300, 30, 200)])
+        assert s.f < before + 45 or s.p.identity.visible()
+    assert s.level(300) == C
+
+
+@pytest.mark.parametrize("touch,misread", [(8, 14), (12, 10), (16, 10), (12, 20)])
+def test_contacts_move_with_a_corrected_id(touch, misread):
+    cup, big, n = det("cup", 480, 300, 100, 100), hand(270, 280, 160, 440), 0
+    s = Scene().run([fork(300), knife(370), cup], 30)
+    s.mark(300)
+    s.run([fork(300), knife(370), cup], 30, big)
+    for y in [300] * touch + list(range(300, 520, 30)):
+        n += 1
+        item = knife(446, y) if n <= misread else fork(446, y)
+        s.run([knife(370), item, cup], 1, [big, hand(426, y + 130, 90, 720)])
+    s.run([knife(370), fork(446, 510), cup], 40, big).run([knife(370), fork(446, 510), cup], 60)
+    assert s.level(480, "cup") >= P
+
+
+@pytest.mark.parametrize("other", ["knife", "fork"])
+@pytest.mark.parametrize("delay", [0, 8, 25])
+def test_a_contact_is_never_handed_to_an_unrelated_new_item(other, delay):
+    held = lambda x, y=390: hand(x - 20, y, 90, 720)
+    s, new = Scene().run([plate(400)], 30), det(other, 900, 250, 30, 200)
+    s.p.mark_source("plate-1")
+    for x in range(1000, 625, -40):
+        s.run([plate(400), fork(x, 250)], 1, held(x))
+    s.run([plate(400), fork(625, 250)], 9, held(625)).run([plate(400), fork(625, 250)], delay, held(605, 240))
+    s.run([plate(400), fork(625, 250), new], 10, [held(605, 240), held(900)])
+    for x in range(625, 700, 15):
+        s.run([plate(400), fork(x, 250), new], 1, [held(x - 10, 420), held(900)])
+    s.run([plate(400), fork(700, 250), new], 60)
+    assert s.level(700) >= P and s.level(900) != C
+
+
+@pytest.mark.parametrize("fps,speed,stay,confidence", [(10, 100, 8, 0.9), (30, 20, 10, 0.4), (30, 60, 10, 0.9)])
+def test_a_spoon_that_only_passes_through_carries_contamination(fps, speed, stay, confidence):
+    bowl, cup = det("bowl", 300, 80, 200, 200), det("cup", 800, 100, 110, 110)
+    s = Scene()
+    s.fps = fps
+    s.run([bowl, cup], 30)
+    s.p.mark_source("bowl-1")
+    path = [(385, y) for y in range(700, 150, -speed)] + [(385, 150)] * stay + [(385, y) for y in range(150, 330, speed)]
+    path += [(x, 330) for x in range(385, 840, speed)] + [(840, y) for y in range(330, 160, -speed)] + [(840, 160)] * stay
+    path += [(840, y) for y in range(160, 740, speed)]
+    for x, y in path:
+        spoon = [det("spoon", x, y, 30, 200, confidence)] if y < 700 else []
+        s.run([bowl, cup, *spoon], 1, hand(x - 20, y + 130, 90, 720) if y < 590 else None)
+    s.run([bowl, cup], 60)
+    assert s.level(800, "cup") >= P
+
+
+@pytest.mark.parametrize("fps,seen", [(30, 8), (30, 14), (10, 6)])
+def test_an_item_covered_right_after_touching_the_source_is_not_clean(fps, seen):
+    held, s = lambda x, y=390: hand(x - 20, y, 90, 720), Scene()
+    s.fps = fps
+    s.run([plate(400)], 30)
+    s.p.mark_source("plate-1")
+    for x in range(1000, 625, -40):
+        s.run([plate(400), fork(x, 250, confidence=0.5)], 1, held(x))
+    s.run([plate(400), fork(625, 250, confidence=0.5)], seen, held(625)).run([plate(400)], int(1.3 * fps), held(605, 240))
+    s.run([plate(400), fork(700, 250)], 2 * fps)
+    assert s.level(700) >= P
+
+
+@pytest.mark.parametrize("wait", [5, 15, 25])
+def test_reset_before_an_item_has_its_id(wait):
+    s = Scene().run([plate(400)], 30).run([plate(400), fork(600, 250, confidence=0.4)], wait)
+    s.p.reset()
+    s.run([plate(400), fork(600, 250, confidence=0.4)], 90)
+    s.p.mark_source("plate-1")
+    s.run([plate(400), fork(600, 250, confidence=0.4)], 10)
+    assert s.level(600, "fork") == C
+
+
+def test_a_camera_gap_does_not_hand_contacts_to_a_new_item():
+    s = Scene().run([plate(400)], 30)
+    s.p.mark_source("plate-1")
+    s.run([plate(400), fork(600, 250, confidence=0.4)], 20)
+    s.f += 36
+    s.p.view_interrupted(s.f / 30)
+    s.run([plate(400), knife(1000)], 10).run([plate(400), knife(1000), fork(660, 250)], 60)
+    assert s.level(660) == P and s.level(1000) != C
+    assert all("Cannot tell An" not in e["text"] for e in s.p.log())
+
+
+def test_two_outlines_of_one_item_do_not_touch_each_other():
+    s = Scene().run([det("spoon", 300, 200, 40, 190)], 20)
+    s.run([det("spoon", 300, 200, 40, 190), det("knife", 314, 202, 22, 143, 0.32)], 60)
+    s.run([fork(700)], 40).run([det("fork", 700, 300, 30, 60), det("fork", 700, 365, 30, 130)], 40, hand(690, 480, 60))
+    assert not [e for e in s.p.log() if e["kind"] == "contact"] and len(s.p.identity.tracks) == 2

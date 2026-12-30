@@ -40,6 +40,7 @@ class Engine:
         self.status, self.message, self.device = "loading", "Loading the detector", ""
         self.frame, self.jpeg, self.version = None, None, 0
         self.stamps = deque(maxlen=30)
+        self.stamp = 0.0
         self.closed, self.broken, self.offset = False, False, 0.0
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
@@ -186,7 +187,7 @@ class Engine:
         with self.lock:
             self.input = source
             if resume:
-                self.offset = self.pipeline.time + RETRY
+                self.offset = self.pipeline.time + max(RETRY, time.monotonic() - self.stamp)
                 self.pipeline.view_interrupted(self.offset)
                 self.pipeline.time = self.offset
             else:
@@ -208,7 +209,8 @@ class Engine:
             for i in range(repeat):
                 self.pipeline.step(t - (repeat - 1 - i) * 0.04, dets)
             self.frame = frame
-            self.stamps.append(time.monotonic())
+            self.stamp = time.monotonic()
+            self.stamps.append(self.stamp)
             self._draw()
 
     def _drop_input(self):

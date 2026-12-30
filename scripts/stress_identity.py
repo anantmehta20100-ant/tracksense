@@ -1,4 +1,4 @@
-"""Random scenes with two identical forks and one or two hands. Counts how often the source ends up shown as clean without a warning.
+"""Random scenes with two identical forks that one or two hands cover, move and carry out of the picture. Counts how often the source ends up shown as clean without a warning.
 
     python scripts/stress_identity.py --scenes 3000 --first 100000
 Scripted boxes stand in for the detector, so this tests only the identity logic. Writes results/stress.json.
@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
-from helpers import fork, hand  # noqa: E402
+from helpers import det, hand  # noqa: E402
 from test_scenarios import cut  # noqa: E402
 
 from tracksense.detect import remove_duplicates  # noqa: E402
@@ -47,8 +47,14 @@ def act(r, h, hands, forks):
         for _ in range(r.randrange(3, 45)):
             yield
         if h["held"]:
+            if r.random() < 0.25:       # out of the picture and back
+                yield from travel(h, forks, h["x"], 1040, speed)
+                for _ in range(r.choice([5, 20, 60])):
+                    yield
             x, y = r.randrange(150, 1050), r.randrange(80, 300)
             other = forks["B" if name == "A" else "A"][0]
+            if h["y"] > 740:
+                yield from travel(h, forks, (other + 60 if abs(x - other) < 45 else x) - middle, 1040, 60)
             yield from travel(h, forks, (other + 60 if abs(x - other) < 45 else x) - middle, y + grip, speed)
             for _ in range(r.randrange(2, 20)):
                 yield
@@ -69,7 +75,9 @@ def play(job):
         boxes = [hand(h["x"], h["y"], h["w"], 720) for h in hands if h["y"] < 715]
         seen = []
         for x, y in forks.values():
-            d = fork(x, y)
+            if y > 690:
+                continue
+            d = det("fork", x, y, 30, min(200, 720 - y))
             for h in boxes:
                 d = d and cut(d, h)
             if d and r.random() >= miss:

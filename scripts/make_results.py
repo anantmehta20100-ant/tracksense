@@ -91,7 +91,7 @@ def main():
             "- All errors adds the cases where both forks were hidden and the app did not warn about both, even if the IDs were right by luck.\n"
             "- Plain trackers cannot warn, so every case with both forks hidden counts against them. The column \"ID kept\" is the fair comparison.\n"
             "- The ReID network is a pretrained YOLO26n classifier, used the way Ultralytics documents it. It was not trained on forks.\n"]
-    out += ["### Random scripted scenes\n", "Two identical forks and one or two hands move at random. Scripted boxes stand in for the detector, so this tests only the logic. "
+    out += ["### Random scripted scenes\n", "One or two hands cover two identical forks, move them and carry them out of the picture, at random. Scripted boxes stand in for the detector, so this tests only the logic. "
             f"The seeds from {stress['first_seed']} on were not used while building the app.\n",
             table(["Scenes", "Count", "Source shown as clean, no warning", "Source lost", "Forks marked uncertain", "All correct", "Forks touched each other", "Not usable"],
                   [[name, *(g.get(k, 0) for k in ("scenes", "silent", "lost", "warned", "right", "touched", "skipped"))] for name, g in stress["groups"].items()])]

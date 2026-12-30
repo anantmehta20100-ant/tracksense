@@ -8,6 +8,11 @@ from enum import IntEnum
 HANDS = "hands"
 
 
+def unnamed(obj):
+    """Something that was seen but has no ID yet."""
+    return obj[0] == "?"
+
+
 class Level(IntEnum):
     NONE = 0
     POSSIBLE = 1
@@ -55,8 +60,31 @@ class ContaminationGraph:
     def mark_source(self, time, obj):
         self._add(time, SOURCE, (obj,))
 
-    def identity_lost(self, time, ids):
-        self._add(time, LOST, tuple(ids))
+    def identity_lost(self, time, ids, since=None, moved=False):
+        """since = when the doubt began. moved = they may have been swapped at any moment from then until now."""
+        since = time if since is None else min(since, time)
+        self._add(since, LOST, tuple(ids))
+        if moved and any(e.kind == SOURCE and e.time > since and e.ids[0] in ids for e in self.events):
+            self._add(time, LOST, tuple(ids))
+
+    def rename(self, old, new, since):
+        """What was recorded for one name from that moment on happened to the other."""
+        events = []
+        for e in self.events:
+            if old in e.ids and e.time >= since:
+                ids = tuple(dict.fromkeys(new if i == old else i for i in e.ids))
+                if len(ids) < len(e.ids) and len(ids) < 2:
+                    continue
+                e = Event(e.time, e.kind, ids, e.confidence)
+            events.append(e)
+        self.events, self._state = events, None
+
+    def touched(self, obj, since):
+        return any(e.kind == START and e.time >= since and obj in e.ids and HANDS not in e.ids for e in self.events)
+
+    def first(self, obj):
+        """When something was first recorded for this name."""
+        return min((e.time for e in self.events if obj in e.ids), default=None)
 
     def set_hands(self, carry):
         self.hands_carry = carry
@@ -141,19 +169,24 @@ class ContaminationGraph:
                 s.log.append({"time": e.time, "kind": "source", "ids": [obj]})
                 spread(obj, e.time)
             elif e.kind == LOST:
-                s.uncertain.update(e.ids)
-                s.log.append({"time": e.time, "kind": "uncertain", "ids": list(e.ids)})
-                levels = [s.level.get(i, Level.NONE) for i in e.ids]
-                worst = e.ids[levels.index(max(levels))]
+                # Something without an ID matters here only if it carries contamination.
+                ids = [i for i in e.ids if not unnamed(i) or s.level.get(i, Level.NONE)]
+                if len(ids) < 2:
+                    continue
+                if not s.uncertain.issuperset(ids):
+                    s.log.append({"time": e.time, "kind": "uncertain", "ids": ids})
+                s.uncertain.update(ids)
+                levels = [s.level.get(i, Level.NONE) for i in ids]
+                worst = ids[levels.index(max(levels))]
                 if max(levels) == Level.NONE or min(levels) == Level.CONTAMINATED:
                     continue
-                for obj in e.ids:
+                for obj in ids:
                     if s.level.get(obj, Level.NONE) == Level.NONE:
                         raise_to(obj, Level.POSSIBLE, {"time": e.time, "via": worst, "how": "identity", "confidence": 0.5})
                     else:
                         s.level[obj] = Level.POSSIBLE
                         s.sources.discard(obj)
-                for obj in {*e.ids, *(i for pair in active for i in pair)}:
+                for obj in {*ids, *(i for pair in active for i in pair)}:
                     spread(obj, e.time)
         return s
 
