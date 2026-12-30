@@ -86,3 +86,26 @@ def test_hand_never_takes_over_an_object():
     t, _ = run([[fork(300)]] * 10 + [[hand(245)]] * 60)
     assert all(o.cls == "fork" for o in t.tracks.values())
     assert t.visible() == []
+
+
+def test_visible_fork_carried_quickly_by_a_hand_keeps_its_id():
+    t, _ = run([[fork(100, 200)]] * 10)
+    carry = [[fork(100 + i * 28, 200), hand(45 + i * 28, 370)] for i in range(30)]
+    t, flags = run(carry + [[fork(912, 200)]] * 10, tracker=t, start=10)
+    assert [o.id for o in t.tracks.values()] == ["fork-1"] and flags == []
+
+
+def test_detector_dropout_while_carried_keeps_its_id():
+    t, _ = run([[fork(100, 200)]] * 10)
+    carry = [[hand(45 + i * 20, 370)] for i in range(30)]
+    t, flags = run(carry + [[fork(680, 200), hand(625, 370)]] * 20, tracker=t, start=10)
+    assert [o.id for o in t.visible()] == ["fork-1"] and flags == []
+
+
+def test_fragment_seen_during_the_reveal_does_not_create_a_ghost():
+    t, _ = run([[fork(300), fork(370)]] * 10)
+    cover = [hand(270, w=170)]
+    reveal = [[*cover, det("fork", 385, 420, 15, 60)]] * 4 + [cover] * 2
+    t, flags = run([cover] * 40 + reveal + [[fork(300), fork(370)]] * 20, tracker=t, start=10)
+    assert sorted(t.tracks) == ["fork-1", "fork-2"]
+    assert flags and all(f == ["fork-1", "fork-2"] for f in flags)

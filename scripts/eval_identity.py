@@ -58,10 +58,17 @@ def score(clip, frames, flags):
     forks = [k for k, c in clip["objects"].items() if c == "fork"]
     visible = {k: np.array([next((o["visible"] for o in f if o["id"] == k), 0) for f in clip["frames"]]) for k in forks}
     clear = np.min([visible[k] > 0.97 for k in forks], axis=0)
+    # Forks that reappear a moment apart give two back to back entries. Without clear frames between them it is one event.
+    events = []
+    for e in clip["occlusions"]:
+        if events and clear[int(events[-1]["end"] * fps):int(e["start"] * fps)].sum() < 8:
+            events[-1] = {**events[-1], "end": e["end"], "ambiguous": events[-1]["ambiguous"] or e["ambiguous"]}
+        else:
+            events.append(e)
     rows, previous = [], -1
-    for i, e in enumerate(clip["occlusions"]):
+    for i, e in enumerate(events):
         start, end = int(e["start"] * fps), int(e["end"] * fps)
-        limit = int(clip["occlusions"][i + 1]["start"] * fps) if i + 1 < len(clip["occlusions"]) else n
+        limit = int(events[i + 1]["start"] * fps) if i + 1 < len(events) else n
         before = [f for f in range(max(0, start - 60), start) if clear[f]][-8:]
         after = [f for f in range(end, limit) if clear[f]][8:28]
         was = {k: majority(matches, k, before) for k in forks}

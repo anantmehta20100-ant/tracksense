@@ -10,6 +10,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
+import cv2
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 from ultralytics.trackers.byte_tracker import BYTETracker
@@ -29,9 +30,12 @@ class IdentityConfig:
     birth_frames: int = 5       # sightings before a new object is announced
     birth_confidence: float = 0.45
     settle_frames: int = 12     # how long a track that still touches a hand may wait before it gets an ID
+    settle_seconds: float = 0.5 # a returned object that vanishes again this soon keeps its hidden history
     hand_margin: int = 2        # cells of 8 px added around hands
     near: float = 0.45          # reachable distance without a hand, as a share of object size
-    covered: float = 0.75       # an object never covered more than this cannot have been moved unseen
+    covered: float = 0.02       # an object a hand never covered by more than this share was not moved
+    pad: float = 0.25           # boxes grow by this share of object size for overlap matching, so thin objects can move fast
+    overlap: float = 0.10       # share of a returning object that must lie where the hand has been
     use_look: bool = False      # let appearance settle an ambiguous match
     look_margin: float = 0.08
 
@@ -47,6 +51,8 @@ class Track:
     size: float = 0.0
     reach: np.ndarray | None = None
     covered: float = 0.0
+    returned: float = -1e9      # when it last came back from being hidden, and what was known until then
+    before: tuple | None = None
     look: np.ndarray | None = None
 
 
@@ -62,11 +68,12 @@ class Candidate:
 class ByteBoxes:
     """The minimal results interface BYTETracker reads."""
 
-    def __init__(self, dets):
+    def __init__(self, dets, pad=0.0):
         self.conf = np.array([d.confidence for d in dets], np.float32)
         self.cls = np.array([GROUP[d.cls] for d in dets], np.float32)
         b = np.array([d.box for d in dets], np.float32).reshape(-1, 4)
         self.xywh = np.concatenate([(b[:, :2] + b[:, 2:]) / 2, b[:, 2:] - b[:, :2]], 1)
+        self.xywh[:, 2:] += 2 * pad * np.hypot(self.xywh[:, 2:3], self.xywh[:, 3:4])
 
     def __len__(self):
         return len(self.conf)
@@ -78,7 +85,6 @@ class ByteBoxes:
 
 
 def grow(mask, cells):
-    import cv2
     return cv2.dilate(mask, np.ones((2 * cells + 1, 2 * cells + 1), np.uint8)) if cells else mask
 
 
@@ -108,7 +114,7 @@ class IdentityTracker:
         live = {}
         for group, tracker in self.byte.items():
             dets = [d for d in detections if GROUP[d.cls] == group]
-            for row in tracker.update(ByteBoxes(dets)):
+            for row in tracker.update(ByteBoxes(dets, c.pad)):
                 live[group, int(row[4])] = dets[int(row[-1])]
 
         for key, det in live.items():
@@ -122,15 +128,15 @@ class IdentityTracker:
 
         known = {(g, t.track_id) for g, b in self.byte.items() for t in (*b.tracked_stracks, *b.lost_stracks)}
         for key in [k for k in self.link if k not in known]:
-            self._hide(self.link.pop(key))
+            self.link.pop(key).visible = False
         for key in list(self.waiting):
             self.waiting[key].age += 1
             if key not in known:
                 del self.waiting[key]
         for t in self.tracks.values():
-            if not t.visible:
-                self._follow_hands(t, hands, near_hands)
-        return self._resolve(time, near_hands)
+            if t.time < time:
+                self._follow_hands(t, near_hands)
+        return self._resolve(time, live, near_hands)
 
     def _see(self, track, det, time):
         track.det, track.time, track.visible = det, time, True
@@ -140,15 +146,16 @@ class IdentityTracker:
         if det.look is not None:
             track.look = det.look if track.look is None else 0.9 * track.look + 0.1 * det.look
 
-    def _hide(self, track):
-        track.visible = False
-        track.reach = grow(raster([track.det.polygon], self.size, SCALE), 1)
-
-    def _follow_hands(self, track, hands, near_hands):
-        import cv2
+    def _follow_hands(self, track, near_hands):
+        """Grow the area where a missing object could be by everything the hand on top of it covers."""
         own = raster([track.det.polygon], self.size, SCALE)
+        if track.reach is None:
+            track.reach = grow(own, 1)
+            if track.before and track.time - track.returned < self.cfg.settle_seconds:
+                track.reach |= track.before[0]
+                track.covered = track.before[1]
         track.covered = max(track.covered, float((own & near_hands).sum() / max(1, own.sum())))
-        if near_hands.any() and (near_hands & track.reach).any():
+        if track.covered >= self.cfg.covered and (near_hands & track.reach).any():
             _, labels = cv2.connectedComponents(near_hands)
             touching = np.unique(labels[(track.reach > 0) & (labels > 0)])
             track.reach |= np.isin(labels, touching).astype(np.uint8)
@@ -159,25 +166,24 @@ class IdentityTracker:
         if track.covered < self.cfg.covered:
             return in_place
         spot = raster([det.polygon], self.size, SCALE)
-        return in_place or float((spot & track.reach).sum()) > 0.5 * max(1, spot.sum())
+        return in_place or float((spot & track.reach).sum()) > self.cfg.overlap * max(1, spot.sum())
 
-    def _resolve(self, time, near_hands):
+    def _resolve(self, time, live, near_hands):
         c = self.cfg
         ready, lost = [], []
         for key, w in self.waiting.items():
-            if w.hits < 2:
-                continue
-            spot = raster([w.det.polygon], self.size, SCALE)
-            if (spot & near_hands).any() and w.age < c.settle_frames:
-                continue
-            ready.append(key)
-        hidden = [t for t in self.tracks.values() if not t.visible] if c.hold else []
+            if key in live and w.hits >= 2:
+                ready.append(key)
+        hidden = [t for t in self.tracks.values() if t.time < time] if c.hold else []
         options = {}
         for key in ready:
             w = self.waiting[key]
             cls = w.votes.most_common(1)[0][0]
             found = [t for t in hidden if GROUP[t.cls] == GROUP[cls] and self._can_reach(t, w.det)]
             options[key] = [t for t in found if t.cls == cls] or found
+        # While a hand is still on it, wait before choosing between look alikes.
+        ready = [k for k in ready if len(options[k]) == 1 or self.waiting[k].age >= c.settle_frames
+                 or not (raster([self.waiting[k].det.polygon], self.size, SCALE) & near_hands).any()]
         # An object that was never really covered is still where it was, so it is nobody else's candidate.
         for key in ready:
             fixed = [t for t in options[key] if t.covered < c.covered]
@@ -201,7 +207,7 @@ class IdentityTracker:
                 rivals = [t for t in options[key] if t.cls == track.cls]
                 if len(rivals) > 1 and c.use_look:
                     track, rivals = self._by_look(self.waiting[key].det, track, rivals)
-                if track.visible:
+                if track.time == time:
                     continue
                 if len(rivals) > 1:
                     lost.append(sorted(t.id for t in rivals))
@@ -219,7 +225,7 @@ class IdentityTracker:
             cls = w.votes.most_common(1)[0][0]
             self.count[cls] += 1
             track = Track(f"{cls}-{self.count[cls]}", cls, w.det, time)
-            missing = [t.id for t in hidden if t.cls == cls and not t.visible]
+            missing = [t.id for t in hidden if t.cls == cls and t.time < time]
             self.tracks[track.id] = track
             self._attach(key, track, time)
             if missing:
@@ -235,5 +241,8 @@ class IdentityTracker:
         return track, rivals
 
     def _attach(self, key, track, time):
+        self.link = {k: t for k, t in self.link.items() if t is not track}
         self.link[key] = track
+        if track.reach is not None:
+            track.before, track.returned = (track.reach, track.covered), time
         self._see(track, self.waiting.pop(key).det, time)
