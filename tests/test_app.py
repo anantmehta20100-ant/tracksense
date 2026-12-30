@@ -10,7 +10,7 @@ from helpers import det, fork, plate
 
 from tracksense.engine import Engine
 from tracksense.server import create_app
-from tracksense.video import InputMissing
+from tracksense.video import InputMissing, VideoFile
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = [400] * 20 + list(range(400, 270, -10)) + [270] * 25 + list(range(270, 700, 10)) + [700] * 40
@@ -195,6 +195,103 @@ def test_camera_loss_is_reported_and_state_survives(client, monkeypatch):
     assert back["time"] >= lost["time"]
     plates = [o for o in back["objects"] if o["cls"] == "plate"]
     assert all(p["uncertain"] for p in plates)
+
+
+class ScriptedCamera:
+    """Each opening plays one list of (time, frame size). None means the camera is lost."""
+    live, duration, scripts, opened = True, None, [], 0
+
+    def __init__(self, index):
+        self.steps = iter(self.scripts[min(ScriptedCamera.opened, len(self.scripts) - 1)])
+        ScriptedCamera.opened += 1
+
+    def read(self):
+        time.sleep(0.002)
+        step = next(self.steps, None)
+        if step is None:
+            raise InputMissing("The camera stopped sending frames")
+        t, (w, h) = step
+        return t, np.zeros((h, w, 3), np.uint8)
+
+    def close(self):
+        pass
+
+
+def play_camera(client, monkeypatch, *scripts):
+    monkeypatch.setattr("tracksense.engine.Camera", ScriptedCamera)
+    monkeypatch.setattr("tracksense.engine.RETRY", 0.2)
+    ScriptedCamera.scripts, ScriptedCamera.opened = scripts, 0
+    client.post("/api/input", json={"type": "camera", "id": "0"})
+    until(client, "running")
+
+
+def test_states_survive_a_camera_that_returns_with_another_resolution(client, monkeypatch):
+    play_camera(client, monkeypatch, [(i / 30, (1280, 720)) for i in range(60)], [(i / 30, (640, 480)) for i in range(4000)])
+    time.sleep(0.06)
+    client.post("/api/source", json={"id": "fork-1"})
+    until(client, "camera_missing")
+    back = until(client, "running")
+    assert by_state(back)["fork-1"] == "source" and back["size"] == [1280, 720]
+    assert "reconnected" in back["message"]
+
+
+def test_a_long_gap_between_live_frames_makes_look_alikes_uncertain(client, monkeypatch):
+    play_camera(client, monkeypatch, [(i / 30 + (3 if i > 60 else 0), (1280, 720)) for i in range(4000)])
+    end = time.time() + 10
+    while time.time() < end and client.get("/api/state").get_json()["time"] < 4:
+        time.sleep(0.02)
+    s = client.get("/api/state").get_json()
+    assert all(o["uncertain"] for o in s["objects"] if o["cls"] == "plate")
+    assert not any(o["uncertain"] for o in s["objects"] if o["cls"] == "fork")
+
+
+class FakeCapture:
+    def __init__(self, frames, fps, count, stamps):
+        self.frames, self.fps, self.count, self.stamps, self.n = frames, fps, count, stamps, 0
+
+    def isOpened(self):
+        return True
+
+    def get(self, prop):
+        return {cv2.CAP_PROP_FPS: self.fps, cv2.CAP_PROP_FRAME_COUNT: self.count, cv2.CAP_PROP_POS_MSEC: self.stamps(self.n - 1)}[prop]
+
+    def read(self):
+        self.n += 1
+        return (True, np.zeros((72, 128, 3), np.uint8)) if self.n <= self.frames else (False, None)
+
+    def release(self):
+        pass
+
+
+def times(monkeypatch, **k):
+    monkeypatch.setattr("tracksense.video.cv2.VideoCapture", lambda path: FakeCapture(**k))
+    video, out = VideoFile("x.webm"), []
+    while item := video.read():
+        out.append(item[0])
+    return out
+
+
+def test_time_comes_from_the_file_when_the_frame_rate_is_wrong(monkeypatch):
+    out = times(monkeypatch, frames=60, fps=1000, count=-1, stamps=lambda i: i * 1000 / 30)
+    assert abs(out[-1] - 59 / 30) < 0.01
+
+
+def test_time_falls_back_to_the_frame_rate_without_stamps(monkeypatch):
+    out = times(monkeypatch, frames=60, fps=25, count=60, stamps=lambda i: 0)
+    assert abs(out[-1] - 59 / 25) < 0.01
+
+
+def test_a_video_that_breaks_off_is_an_error_not_an_ending(monkeypatch):
+    with pytest.raises(ValueError, match="could not be read past"):
+        times(monkeypatch, frames=60, fps=30, count=300, stamps=lambda i: i * 1000 / 30)
+
+
+def test_items_already_touching_count_while_the_first_frame_is_paused(client, monkeypatch):
+    monkeypatch.setitem(globals(), "SCRIPT", [270] * len(SCRIPT))
+    s = open_demo(client)
+    left = min((o for o in s["objects"] if o["cls"] == "plate"), key=lambda o: o["polygon"][0][0])["id"]
+    client.post("/api/source", json={"id": left})
+    assert by_state(client.get("/api/state").get_json())["fork-1"] == "contaminated"
 
 
 def test_nothing_is_ever_called_safe():

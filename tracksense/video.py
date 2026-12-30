@@ -2,6 +2,7 @@
 import sys
 import threading
 import time
+from pathlib import Path
 
 import cv2
 
@@ -18,19 +19,31 @@ class VideoFile:
 
     def __init__(self, path):
         self.capture = cv2.VideoCapture(str(path))
-        self.fps = self.capture.get(cv2.CAP_PROP_FPS) or 30.0
-        frames = self.capture.get(cv2.CAP_PROP_FRAME_COUNT)
-        self.duration = frames / self.fps if frames > 0 else None
-        self.index = 0
         if not self.capture.isOpened():
-            raise InputMissing(f"Cannot open {path}")
+            raise InputMissing(f"Cannot open {Path(path).name}")
+        fps = self.capture.get(cv2.CAP_PROP_FPS)
+        self.fps = fps if 1 <= fps <= 240 else 30.0     # screen recorders report values like 1000
+        self.count = int(self.capture.get(cv2.CAP_PROP_FRAME_COUNT))
+        self.duration = self.count / self.fps if self.count > 0 and self.fps == fps else None
+        self.index, self.time = 0, None
 
     def read(self):
-        ok, frame = self.capture.read()
-        if not ok:
+        for _ in range(5):
+            ok, frame = self.capture.read()
+            if ok:
+                break
+        else:
+            if self.index < 0.98 * self.count - 2:
+                raise ValueError(f"The video could not be read past {self.time or 0:.1f} s. Later contacts were not checked.")
             return None
+        # Trust the time stamps in the file. Fall back to the frame rate when they are missing or do not advance.
+        stamp = self.capture.get(cv2.CAP_PROP_POS_MSEC) / 1000
+        if self.time is None:
+            self.time = 0.0
+        else:
+            self.time = stamp if self.time < stamp < self.time + 60 else self.time + 1 / self.fps
         self.index += 1
-        return (self.index - 1) / self.fps, frame
+        return self.time, frame
 
     def close(self):
         self.capture.release()
@@ -74,7 +87,7 @@ class Camera:
 
     def read(self):
         with self.ready:
-            self.ready.wait_for(lambda: self.latest or self.failed or self.stop, timeout=5)
+            self.ready.wait_for(lambda: self.latest or self.failed or self.stop, timeout=2)
             frame, self.latest = self.latest, None
         if frame is None:
             raise InputMissing("The camera stopped sending frames")

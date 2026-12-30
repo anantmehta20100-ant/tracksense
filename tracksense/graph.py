@@ -101,7 +101,7 @@ class ContaminationGraph:
                           "how": cause["how"], "confidence": cause["confidence"]})
 
         def came_from(x, y):
-            """An object is not contaminated again by something it contaminated itself."""
+            """An object never gets contamination back from something it passed it on to."""
             seen = set()
             while x is not None and x in s.cause and x not in seen:
                 seen.add(x)

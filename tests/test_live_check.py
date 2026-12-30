@@ -46,7 +46,7 @@ def test_good_run():
     app = ScriptedApp()
     r = live_check.check(app, app.ask, lambda t: None)
     assert app.levels["plate-2"] == "source", "the left plate must be the source"
-    assert r["occlusions"] == {"total": 5, "id_kept": 5, "marked_uncertain": 0, "id_switches": 0}
+    assert r["occlusions"] == {"total": 5, "id_kept": 5, "marked_uncertain": 0, "id_switches": 0, "lost": 0, "not_measured": 0}
     assert r["false_contacts_in_near_miss"] == 0 and r["objects_seen_on_empty_counter"] == 0
     assert all(r["chain"][k] for k in ("fork_contaminated", "bowl_contaminated", "right_plate_contaminated", "cup_and_spoon_untouched"))
 
@@ -61,3 +61,19 @@ def test_missing_objects_stop_the_test_with_a_reason():
     app = ScriptedApp()
     del app.ids["bowl-1"]
     assert "stopped" in live_check.check(app, app.ask, lambda t: None)
+
+
+def test_undetected_items_are_not_counted_as_good():
+    app = ScriptedApp()
+    del app.ids["cup-1"]
+    ask = app.ask
+
+    def lose_fork(text):
+        ask(text)
+        if text.startswith("3/5"):
+            app.ids.pop("fork-1", None)
+        if text.startswith("4/5"):
+            app.ids["fork-1"] = 0.5
+    r = live_check.check(app, lose_fork, lambda t: None)
+    assert r["occlusions"]["id_kept"] == 0 and r["occlusions"]["lost"] == 1 and r["occlusions"]["not_measured"] == 4
+    assert r["chain"]["cup_and_spoon_untouched"] is not True

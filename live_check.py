@@ -75,7 +75,7 @@ def check(app, ask, say, repeats=5):
         result["stopped"] = "The plates, bowl or fork were not detected, so the remaining steps could not run"
         return result
 
-    kept = uncertain = 0
+    count = Counter()
     for i in range(repeats):
         before = {o["id"] for o in app.state()["objects"] if o["visible"] and o["cls"] == "fork"}
         seq = next_seq(app.state())
@@ -83,9 +83,8 @@ def check(app, ask, say, repeats=5):
         s = watch(app, 2)[-1]
         after = {o["id"] for o in s["objects"] if o["visible"] and o["cls"] == "fork"}
         flagged = any(e["kind"] == "uncertain" and e["seq"] >= seq for e in s["events"])
-        kept += before == after and not flagged
-        uncertain += flagged
-    result["occlusions"] = {"total": repeats, "id_kept": kept, "marked_uncertain": uncertain, "id_switches": repeats - kept - uncertain}
+        count["not_measured" if not before else "marked_uncertain" if flagged else "id_kept" if before == after else "lost" if not after else "id_switches"] += 1
+    result["occlusions"] = {"total": repeats, **{k: count[k] for k in ("id_kept", "marked_uncertain", "id_switches", "lost", "not_measured")}}
 
     seq = next_seq(app.state())
     ask("4/5  Move the fork slowly past the left plate, 3 cm to its side, without touching anything. Put it back. Press Enter.")
@@ -100,12 +99,13 @@ def check(app, ask, say, repeats=5):
     levels = {o["id"]: o["state"] for o in s["objects"]}
     fork_ids = [o["id"] for o in s["objects"] if o["cls"] == "fork"]
     bowl_ids = [o["id"] for o in s["objects"] if o["cls"] == "bowl"]
+    others = [o for o in s["objects"] if o["cls"] in ("cup", "spoon")]
     hot = {"source", "contaminated"}
     result["chain"] = {
         "fork_contaminated": any(levels[i] in hot for i in fork_ids),
         "bowl_contaminated": any(levels[i] in hot for i in bowl_ids),
         "right_plate_contaminated": levels.get(plates[1]["id"]) in hot,
-        "cup_and_spoon_untouched": all(v == "none" for i, v in levels.items() if i.split("-")[0] in ("cup", "spoon")),
+        "cup_and_spoon_untouched": all(levels[o["id"]] == "none" for o in others) if {o["cls"] for o in others} == {"cup", "spoon"} else "not measured, cup or spoon not detected",
         "contacts_reported": [e["text"] for e in contacts_since(s, seq)],
     }
     return result

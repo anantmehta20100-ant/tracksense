@@ -59,7 +59,7 @@ if ($LASTEXITCODE -ne 0) { Write-Warning "No working GPU was found. TrackSense w
 
 if ($Demo) {
     $File = "contact_chain_01.mp4"
-    if (-not (Test-Path "data/scenes/contact_chain/$File")) {
+    if (-not (Test-Path "data/scenes/contact_chain/contact_chain_01.json")) {
         Write-Host "Rendering the demo clip"
         Run $python @("scripts/get_data.py", "--cutouts")
         Run $python @("make_scenes.py", "--only", "contact_chain", "--count", "2")

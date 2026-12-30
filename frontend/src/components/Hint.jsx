@@ -4,8 +4,9 @@ const NO_SOURCE = {
   ended: 'The video ended with no source marked. Press Restart, mark the source, then press Play.',
 }
 
-function hintFor({ status, objects }) {
+function hintFor({ status, objects, message }) {
   if (!['paused', 'running', 'ended'].includes(status)) return null
+  if (message) return message
   if (!objects.length) {
     return 'No objects found yet. Check that the counter is well lit and that each dish is fully in view.'
   }

@@ -2,6 +2,9 @@
 import argparse
 import logging
 import re
+import socket
+import sys
+import threading
 import uuid
 from pathlib import Path
 from urllib.parse import urlparse
@@ -26,16 +29,17 @@ def video_files(folders):
     return found
 
 
-def create_app(engine, video_dirs=VIDEO_DIRS, cameras=find_cameras, dist=ROOT / "frontend/dist"):
+def create_app(engine, video_dirs=VIDEO_DIRS, cameras=find_cameras, known_cameras=None, dist=ROOT / "frontend/dist"):
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 ** 3
-    known = {"cameras": None}
+    known, scanning = {"cameras": known_cameras}, threading.Lock()
 
     def camera_list(refresh=False):
-        if refresh or known["cameras"] is None:
-            source = engine.state()["source"]
-            known["cameras"] = cameras(in_use=source["id"] if source and source["type"] == "camera" else None)
-        return known["cameras"]
+        with scanning:
+            if refresh or known["cameras"] is None:
+                source = engine.request or engine.source
+                known["cameras"] = cameras(in_use=source["id"] if source and source["type"] == "camera" else None)
+            return known["cameras"]
 
     def inputs(refresh=False):
         return {"cameras": camera_list(refresh), "files": [{"id": n, "name": n} for n in video_files(video_dirs)]}
@@ -161,17 +165,28 @@ def main():
     p.add_argument("--idle", action="store_true", help="start without opening any input")
     a = p.parse_args()
 
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        if probe.connect_ex(("127.0.0.1", a.port)) == 0:
+            sys.exit(f"Port {a.port} is in use. TrackSense may already be running at http://127.0.0.1:{a.port}. Close it, or use another port.")
+    files = video_files(VIDEO_DIRS)
+    if a.file:
+        a.file = re.split(r"[\\/]", a.file)[-1]
+        if a.file not in files:
+            sys.exit(f"{a.file} was not found in the videos folder. Available: {', '.join(files) or 'nothing'}")
+
     def load():
         from .detect import Detector
         return Detector(a.weights)
 
+    # With no webcam this opens camera 0 anyway: the UI reports it missing and keeps retrying.
+    cameras = None if a.file or a.idle else find_cameras()
     engine = Engine(load)
-    app = create_app(engine)
+    app = create_app(engine, known_cameras=cameras)
     if a.file:
-        engine.open("file", a.file, a.file, video_files(VIDEO_DIRS)[a.file])
+        engine.open("file", a.file, a.file, files[a.file])
     elif not a.idle:
-        # With no webcam this opens camera 0 anyway: the UI reports it missing and keeps retrying.
-        camera = (find_cameras() or [{"id": "0", "name": "Camera 0"}])[0]
+        camera = (cameras or [{"id": "0", "name": "Camera 0"}])[0]
         engine.open("camera", camera["id"], camera["name"], int(camera["id"]))
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     server = make_server("127.0.0.1", a.port, app, threaded=True)

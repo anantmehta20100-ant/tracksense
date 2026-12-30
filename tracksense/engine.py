@@ -10,8 +10,20 @@ from .draw import annotate
 from .pipeline import Pipeline
 from .video import Camera, InputMissing, VideoFile
 
-WARM_UP = 8
+WARM_UP = 14
 RETRY = 2.0
+GAP = 1.0        # seconds without live frames after which objects may have been moved unseen
+
+
+def fit(frame, size):
+    """A camera can come back with another resolution. Scale it into the old frame, with bars if the shape differs."""
+    h, w = frame.shape[:2]
+    if (w, h) == size:
+        return frame
+    scale = min(size[0] / w, size[1] / h)
+    small = cv2.resize(frame, (round(w * scale), round(h * scale)))
+    x, y = (size[0] - small.shape[1]) // 2, (size[1] - small.shape[0]) // 2
+    return cv2.copyMakeBorder(small, y, size[1] - small.shape[0] - y, x, size[0] - small.shape[1] - x, cv2.BORDER_CONSTANT)
 
 
 class Engine:
@@ -147,7 +159,7 @@ class Engine:
         if request:
             self._open(request)
             return
-        began = time.monotonic()
+        began, before = time.monotonic(), self.pipeline.time
         item = self.input.read()
         if item is None:
             with self.lock:
@@ -155,7 +167,7 @@ class Engine:
             return
         self._process(*item)
         if not self.input.live and self.realtime:
-            time.sleep(max(0, 1 / self.input.fps - (time.monotonic() - began)))
+            time.sleep(max(0, min(1, self.pipeline.time - before) - (time.monotonic() - began)))
 
     def _open(self, request):
         self._drop_input()
@@ -173,29 +185,35 @@ class Engine:
         h, w = first[1].shape[:2]
         with self.lock:
             self.input = source
-            if resume and self.pipeline.size == (w, h):
+            if resume:
                 self.offset = self.pipeline.time + RETRY
                 self.pipeline.view_interrupted()
+                self.pipeline.time = self.offset
             else:
                 self.pipeline = Pipeline((w, h), self.hands)
         # Show the first frame several times so objects are announced before the user presses play.
         self._process(*first, repeat=1 if source.live else WARM_UP)
         with self.lock:
-            self.message = None
+            self.message = "The camera reconnected. Check that the picture still shows the counter." if resume else None
             self.playing = source.live
             self.status = "running" if source.live else "paused"
 
     def _process(self, t, frame, repeat=1):
+        frame = fit(frame, self.pipeline.size)
         dets = self.detect(frame)
         with self.lock:
-            for _ in range(repeat):
-                self.pipeline.step(t + self.offset, dets)
+            t += self.offset
+            if self.input.live and t - self.pipeline.time > GAP and self.version:
+                self.pipeline.view_interrupted()
+            for i in range(repeat):
+                self.pipeline.step(t - (repeat - 1 - i) * 0.04, dets)
             self.frame = frame
             self.stamps.append(time.monotonic())
             self._draw()
 
     def _drop_input(self):
-        source, self.input = self.input, None
+        with self.lock:
+            source, self.input = self.input, None
         if source:
             source.close()
 

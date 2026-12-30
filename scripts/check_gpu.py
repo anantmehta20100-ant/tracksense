@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from ultralytics import YOLO
+from ultralytics import YOLO, settings
 
 
 def main():
@@ -22,9 +22,10 @@ def main():
         device = "cpu"
         print("gpu: NONE, running on CPU")
     else:
-        print("gpu: NONE. Install the CUDA build of PyTorch (setup.ps1) or pass --allow-cpu.")
+        print("gpu: NONE. Update the NVIDIA driver, delete .venv and run run.ps1 again, or pass --allow-cpu.")
         return 1
 
+    settings.update({"sync": False})  # no usage analytics
     a = torch.rand(2000, 2000, device=device)
     start = time.perf_counter()
     total = float((a @ a).sum())
