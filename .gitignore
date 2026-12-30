@@ -15,3 +15,4 @@ runs/
 *.pt
 *.onnx
 !weights/tracksense-seg.pt
+*_openvino_model/
