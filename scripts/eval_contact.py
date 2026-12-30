@@ -114,6 +114,10 @@ def cost(s):
     return i["false_clear"] + i["not_found"], -s["f1"], i["only_possible"] + i["false_alarm"]
 
 
+def by_group(rows):
+    return {"all": summary(rows), **{g: summary([r for r in rows if r["group"] == g]) for g in GROUPS}}
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--tag", default="finetuned")
@@ -125,20 +129,19 @@ def main():
         rows = list(pool.map(evaluate, [(o, "tune") for o in options]))
         tuned = [summary(r) for r in rows]
         best = min(range(len(options)), key=lambda i: cost(tuned[i]))
-        test = pool.submit(evaluate, ({}, "test")).result()
+        test, final = pool.map(evaluate, [({}, "test"), ({}, "final")])
     init(a.tag)
-    out = {"weights": CLIPS[0]["weights"], "shipped": shipped, "best_on_tune": {**shipped, **options[best]}, "tune": tuned[0], "test": summary(test),
-           "test_by_group": {g: summary([r for r in test if r["group"] == g]) for g in GROUPS},
-           "test_rows": test, "tune_problems": [r for r in rows[0] if r["fp"] or r["fn"] or not r.get("outcome_correct", True)],
+    out = {"weights": CLIPS[0]["weights"], "shipped": shipped, "best_on_tune": {**shipped, **options[best]}, "tune": tuned[0],
+           "test": by_group(test), "final": by_group(final), "test_rows": test, "final_rows": final, "tune_problems": [r for r in rows[0] if r["fp"] or r["fn"] or not r.get("outcome_correct", True)],
            "grid": [{"settings": o, **{k: t[k] for k in ("precision", "recall", "f1", "items")}} for o, t in zip(options, tuned)]}
     (ROOT / "results").mkdir(exist_ok=True)
     (ROOT / "results/contact.json").write_text(json.dumps(out, indent=1))
     print("best on tune", options[best], cost(tuned[best]), " shipped", cost(tuned[0]))
     print("tune", tuned[0])
-    print("test", out["test"])
-    for g, t in out["test_by_group"].items():
-        print("  ", g, t)
-    for r in out["tune_problems"] + [r for r in test if r["fp"] or r["fn"] or not r.get("outcome_correct", True)]:
+    for split in ("test", "final"):
+        for g, t in out[split].items():
+            print(split, g, t)
+    for r in out["tune_problems"] + [r for r in test + final if r["fp"] or r["fn"] or not r.get("outcome_correct", True)]:
         print("   problem", r["clip"], [(c["pair"], round(c["start"], 1)) for c in r["wrong"]], [(m["a"], m["b"], round(m["start"], 1)) for m in r["missed"]], r.get("final"))
 
 

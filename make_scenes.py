@@ -2,6 +2,7 @@
 
     python make_scenes.py                      all 55 test clips into data/scenes
     python make_scenes.py --only contact_chain --count 1
+    python make_scenes.py --final              35 more clips that were never looked at while building the app
     python make_scenes.py --stills 1000        training images from train2017 cutouts
 
 Test clips use only COCO val2017 cutouts. Training images use only train2017 cutouts.
@@ -27,6 +28,7 @@ PX_PER_MM = 1.1
 SIZE_MM = {"plate": 215, "bowl": 150, "cup": 92, "fork": 190, "knife": 210, "spoon": 175, "hand": 330}
 LAYER = {"plate": 0, "bowl": 1, "cup": 2, "knife": 3, "spoon": 3, "fork": 3, "hand": 4}
 GROUPS = {"moving": 10, "identical_forks": 20, "contact_chain": 10, "near_miss": 10, "wrong_order": 5}
+FINAL = {"moving": 5, "identical_forks": 10, "contact_chain": 10, "near_miss": 5, "wrong_order": 5}
 CLASSES = ["fork", "knife", "spoon", "bowl", "cup", "plate", "person"]
 
 
@@ -676,7 +678,7 @@ def render(job):
         frames.append(objs)
     video.release()
     truth = {
-        "clip": stem, "group": group, "split": "test" if (index // 2 if group == "identical_forks" else index) % 2 else "tune", "fps": FPS, "size": [W, H],
+        "clip": stem, "group": group, "split": "final" if index >= 100 else "test" if (index // 2 if group == "identical_forks" else index) % 2 else "tune", "fps": FPS, "size": [W, H],
         "objects": {n: s.cls for n, s in sprites.items()}, "contacts": contacts, "closest": closest,
         "occlusions": events, "outcome": OUTCOME.get(group), "frames": frames,
     }
@@ -729,6 +731,7 @@ def main():
     p.add_argument("--only", choices=GROUPS)
     p.add_argument("--count", type=int)
     p.add_argument("--stills", type=int)
+    p.add_argument("--final", action="store_true")
     p.add_argument("--workers", type=int, default=max(1, min(8, os.cpu_count() or 1)))
     a = p.parse_args()
     for role in ("train",) if a.stills else ("test",):
@@ -744,7 +747,8 @@ def main():
             print(a.stills, "training images")
             return
         groups = [a.only] if a.only else list(GROUPS)
-        jobs = [(g, i, a.out) for g in groups for i in range(min(a.count or GROUPS[g], GROUPS[g]))]
+        counts, first = (FINAL, 100) if a.final else (GROUPS, 0)
+        jobs = [(g, first + i, a.out) for g in groups for i in range(min(a.count or counts[g], counts[g]))]
         for line in ex.map(render, jobs):
             print(line, flush=True)
 

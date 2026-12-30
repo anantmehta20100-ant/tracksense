@@ -166,11 +166,11 @@ def main():
             best = min(range(len(options)), key=lambda i: cost(tuned[i]))
             if name.startswith("2"):
                 best_hold = options[best]
-            rows = pool.submit(evaluate, (kind, options[best], "test")).result()
-            t = summary(rows)
-            results[name] = {"settings": options[best], "tried": len(options), "tune": tuned[best], "test": t,
-                             "test_failures": [r for r in rows if r["silent"] or r["outside"] or (r["ambiguous"] and not r["both_named"])]}
-            print(f"{name:30} tune {cost(tuned[best])}  test errors {t['errors']}/{t['occlusions']}  switches {t['id_switches']}"
+            test, final = pool.map(evaluate, [(kind, options[best], split) for split in ("test", "final")])
+            t = summary(final)
+            results[name] = {"settings": options[best], "tried": len(options), "tune": tuned[best], "test": summary(test), "final": t,
+                             "failures": [r for r in test + final if r["silent"] or r["outside"] or (r["ambiguous"] and not r["both_named"])]}
+            print(f"{name:30} tune {cost(tuned[best])}  final errors {t['errors']}/{t['occlusions']}  switches {t['id_switches']}"
                   f"  silent {t['silent_guesses_on_ambiguous']}/{t['ambiguous']}  kept {t['knowable_kept']}/{t['knowable']}"
                   f"  needless {t['knowable_needlessly_uncertain']}  changed+warned {t['knowable_changed_with_warning']}  {options[best]}", flush=True)
     init(a.tag)

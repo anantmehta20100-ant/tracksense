@@ -10,6 +10,9 @@ from tracksense.contact import ContactConfig  # noqa: E402
 from tracksense.identity import IdentityConfig  # noqa: E402
 
 
+TITLE = {"final": "Final set", "test": "Test half"}
+
+
 def read(name):
     path = ROOT / "results" / name
     return json.loads(path.read_text()) if path.exists() else None
@@ -35,7 +38,8 @@ def fps_table(fps):
 
 
 def main():
-    detection, identity_run, contact, fps, live = map(read, ("detection.json", "identity.json", "contact.json", "fps.json", "live_check.json"))
+    detection, identity_run, contact, fps, live, first = map(
+        read, ("detection.json", "identity.json", "contact.json", "fps.json", "live_check.json", "first_test_run.json"))
     identity = identity_run["attempts"]
     weights = {detection["finetuned"]["weights"], identity_run["weights"], contact["weights"], *(r["weights"] for r in fps.values())}
     if len(weights) != 1:
@@ -43,7 +47,7 @@ def main():
     if identity_run["shipped"] != asdict(IdentityConfig()) or contact["shipped"] != asdict(ContactConfig()):
         sys.exit("The app settings changed after the measurement. Measure again.")
     out = ["# Results\n", "Written by `scripts/make_results.py` from the files in `results/`. Every number was measured in this rebuild. "
-           "Settings were chosen on the tune half of the clips. All tables below use the test half.\n",
+           "See the last section of part 2 for how tuning and testing were kept apart.\n",
            "**None of these numbers were measured in a real kitchen.** That needs `live_check.py`.\n"]
 
     out += ["# Part 1: real footage and photos\n", "## Detection on real photos\n",
@@ -60,34 +64,49 @@ def main():
     out += ["# Part 2: synthetic clips\n", "Rendered from photo cutouts. They test the logic, not real kitchen accuracy. The detector was partly trained on "
             "stills from the same renderer, with other cutouts, so these scores are optimistic.\n",
             "## Detection on synthetic frames\n", ap_table(detection, "synthetic"), "## Identity with two identical forks\n"]
-    rows = []
-    for name, r in identity.items():
-        t = r["test"]
-        rows.append([name, r["tried"], t["id_switches"], t["id_switches_per_10"], f"{t['silent_guesses_on_ambiguous']} of {t['ambiguous']}", t["errors_per_10"],
-                     f"{t['knowable_kept']} of {t['knowable']}", t["knowable_needlessly_uncertain"], t["knowable_changed_with_warning"]])
-    t = identity["App as shipped"]["test"]
-    out += [f"{t['occlusions']} occlusions in {t['clips']} test clips. In {t['ambiguous']} of them both forks were hidden, so nobody could know which is which. "
-            "Target: at most 1 switch per 10 occlusions.\n",
-            f"**The app as shipped: {t['id_switches_per_10']} switches per 10 occlusions. The target is {'met' if t['id_switches_per_10'] <= 1 else 'missed'}.**\n",
-            table(["Attempt", "Settings tried", "ID switches without warning", "Switches per 10", "No warning when both were hidden", "All errors per 10",
-                   "ID kept, no warning", "Needless warning", "ID changed, with warning"], rows),
-            "- The last three columns cover the occlusions where only one fork was hidden.\n"
+    shipped = {split: identity["App as shipped"][split] for split in ("test", "final")}
+    met = all(t["id_switches_per_10"] <= 1 for t in shipped.values())
+    out += [f"The app as shipped, final set: **{shipped['final']['id_switches_per_10']} switches per 10 occlusions**. "
+            f"Test half: {shipped['test']['id_switches_per_10']}. The target of at most 1 per 10 is {'met' if met else 'missed'}.\n"]
+    for split in ("final", "test"):
+        rows = []
+        for name, r in identity.items():
+            t = r[split]
+            rows.append([name, r["tried"], t["id_switches"], t["id_switches_per_10"], f"{t['silent_guesses_on_ambiguous']} of {t['ambiguous']}", t["errors_per_10"],
+                         f"{t['knowable_kept']} of {t['knowable']}", t["knowable_needlessly_uncertain"], t["knowable_changed_with_warning"]])
+        t = shipped[split]
+        out += [f"### {TITLE[split]}\n", f"{t['occlusions']} occlusions in {t['clips']} clips. In {t['ambiguous']} of them both forks were hidden, "
+                "so nobody could know which is which.\n",
+                table(["Attempt", "Settings tried", "ID switches without warning", "Switches per 10", "No warning when both were hidden", "All errors per 10",
+                       "ID kept, no warning", "Needless warning", "ID changed, with warning"], rows)]
+    out += ["- The last three columns cover the occlusions where only one fork was hidden.\n"
             "- An ID switch means a fork came back with another ID, or none, and no warning named it. Switches outside occlusions count too.\n"
             "- All errors adds the cases where both forks were hidden and the app did not warn about both, even if the IDs were right by luck.\n"
-            "- Plain trackers cannot warn, so every case with both forks hidden counts against them. Compare the switches for a like for like view.\n"]
-    t = contact["test"]
-    i = t["items"]
-    out += ["## Contact\n", f"{t['clips']} test clips with {t['true_contacts']} true contacts, through the full pipeline from pixels.\n",
-            table(["Group", "Clips", "True contacts", "Correct", "False", "Missed", "Precision", "Recall", "F1"],
-                  [[g, r["clips"], r["true_contacts"], r["tp"], r["fp"], r["fn"], *(("-",) * 3 if not r["true_contacts"] else (r["precision"], r["recall"], r["f1"]))]
-                   for g, r in [*contact["test_by_group"].items(), ("**all**", t)]]),
-            f"A GRU was to be added only below F1 0.85. F1 is {t['f1']}, so " + ("none was added.\n" if t["f1"] >= 0.85 else "see DECISIONS.md.\n"),
-            "## Contamination outcome\n", f"Final states fully correct in {t['outcomes_correct']} of {t['outcomes']} test clips that have a source.\n",
-            table(["Final state of each item", "Count"], [
-                ["Contaminated, but shown as \"No contact seen\" (the worst error)", f"{i['false_clear']} of {i['should_be_contaminated']}"],
-                ["Contaminated, but lost", f"{i['not_found']} of {i['should_be_contaminated']}"],
-                ["Contaminated, shown only as \"Possibly contaminated\"", f"{i['only_possible']} of {i['should_be_contaminated']}"],
-                ["Not contaminated, but marked", f"{i['false_alarm']} of {i['should_be_clear']}"]])]
+            "- Plain trackers cannot warn, so every case with both forks hidden counts against them. The column \"ID kept\" is the fair comparison.\n",
+            "## Contact and contamination outcome\n", "Through the full pipeline from pixels, with the source marked by the script.\n"]
+    for split in ("final", "test"):
+        groups = contact[split]
+        t, i = groups["all"], groups["all"]["items"]
+        out += [f"### {TITLE[split]}\n",
+                table(["Group", "Clips", "True contacts", "Correct", "False", "Missed", "Precision", "Recall", "F1"],
+                      [[g, r["clips"], r["true_contacts"], r["tp"], r["fp"], r["fn"], *(("-",) * 3 if not r["true_contacts"] else (r["precision"], r["recall"], r["f1"]))]
+                       for g, r in [*((g, r) for g, r in groups.items() if g != "all"), ("**all**", t)]]),
+                f"Final states fully correct in {t['outcomes_correct']} of {t['outcomes']} clips that have a source.\n",
+                table(["Final state of each item", "Count"], [
+                    ["Contaminated, but shown as \"No contact seen\" (the worst error)", f"{i['false_clear']} of {i['should_be_contaminated']}"],
+                    ["Contaminated, but lost", f"{i['not_found']} of {i['should_be_contaminated']}"],
+                    ["Contaminated, shown only as \"Possibly contaminated\"", f"{i['only_possible']} of {i['should_be_contaminated']}"],
+                    ["Not contaminated, but marked", f"{i['false_alarm']} of {i['should_be_clear']}"]])]
+    worst = min(contact[split]["all"]["f1"] for split in ("test", "final"))
+    f, fi = first["contact"], first["identity"]
+    out += [f"A GRU was to be added only below F1 0.85. The lower F1 is {worst}, so " + ("none was added.\n" if worst >= 0.85 else "see DECISIONS.md.\n"),
+            "## How tuning and testing were kept apart\n",
+            "- **Tune half** (28 clips): all settings and rules were developed on these.\n"
+            f"- **Test half** (27 clips): opened once with frozen settings. That first run gave contact F1 {f['f1']}, {fi['id_switches_per_10']} ID switches per 10 occlusions, "
+            f"and {f['outcomes_correct']} of {f['outcomes']} outcomes fully correct. The faults it showed led to two more rules in the tracker, "
+            "so the test half table above is no longer independent.\n"
+            "- **Final set** (35 clips): rendered afterwards with new layouts and motion. It was scored once with the code of commit FREEZE and nothing was changed after that."
+            " It uses the same photo cutouts as the other clips, so it does not test unseen kinds of dishes.\n"]
 
     out += ["# Part 3: speed\n", "Full pipeline from decoding to the drawn frame, on a synthetic 1280x720 clip.\n", fps_table(fps)]
     if not any("NVIDIA" in d for d in fps):

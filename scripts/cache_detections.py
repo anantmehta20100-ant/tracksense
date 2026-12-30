@@ -34,7 +34,7 @@ def main():
     p.add_argument("--tag", default="finetuned")
     p.add_argument("--shard", default="0/1")
     p.add_argument("--threads", type=int)
-    p.add_argument("--split", choices=["tune", "test"])
+    p.add_argument("--split", choices=["tune", "test", "final"])
     a = p.parse_args()
     if a.threads:
         import torch
