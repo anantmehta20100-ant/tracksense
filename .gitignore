@@ -1,0 +1,17 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+frontend/dist/
+data/
+runs/
+.tools/
+*.mp4
+*.avi
+*.mov
+*.zip
+*.pt
+*.onnx
+!weights/tracksense-seg.pt
