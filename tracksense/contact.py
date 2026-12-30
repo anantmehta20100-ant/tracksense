@@ -8,6 +8,9 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from .detect import raster
+from .graph import HANDS
+
 REFERENCE_WIDTH = 1280
 
 
@@ -48,59 +51,90 @@ class Pair:
     near: list = field(default_factory=list)
     apart_since: float | None = None
     active: bool = False
-    depth: float = 0.0
+    seen: tuple = (0, 0.0)          # step number and time of the last observation
+    outlines: tuple | None = None   # both outlines when they were last near
 
 
 class ContactDetector:
     def __init__(self, size=(1280, 720), config=None):
-        self.cfg = config or ContactConfig()
+        self.cfg, self.size = config or ContactConfig(), size
         self.unit = size[0] / REFERENCE_WIDTH
-        self.pairs = {}
+        self.pairs, self.steps = {}, 0
 
-    def reset(self):
-        self.pairs = {}
+    def forget(self, ids):
+        """Drop everything about these objects. Returns the pairs that were in contact."""
+        gone = [p for p in self.pairs if set(p) & set(ids)]
+        return [p for p in gone if self.pairs.pop(p).active]
 
-    def step(self, time, shapes):
+    def step(self, time, shapes, assumed=(), veiled=()):
         """shapes = {id: ([polygons], confidence)} for objects seen now. Returns (started, ended).
 
         started = [(a, b, start time, confidence)], ended = [(a, b, end time)].
-        A contact is neither started nor ended while one of the two objects is hidden."""
-        c = self.cfg
+        A contact is neither started nor ended while one of the two objects is hidden, with one exception:
+        assumed = pairs that must be touching although one is hidden, for example an object inside a hand.
+        veiled = objects partly covered by a hand. Their outline shrinks without them moving."""
+        self.steps += 1
         started, ended = [], []
         ids = sorted(shapes)
+        views = {}
         for i, a in enumerate(ids):
             for b in ids[i + 1:]:
                 gap, depth = outline_gap(shapes[a][0], shapes[b][0], 40 * self.unit)
-                gap /= self.unit
-                pair = self.pairs.get((a, b))
-                if pair is None:
-                    if gap > c.on:
-                        continue
-                    pair = self.pairs[a, b] = Pair()
-                sure = min(shapes[a][1], shapes[b][1])
-                if pair.active:
-                    if gap <= c.off:
-                        pair.apart_since = None
-                    elif pair.apart_since is None:
-                        pair.apart_since = time
-                    elif time - pair.apart_since >= c.end:
-                        ended.append((a, b, pair.apart_since))
-                        del self.pairs[a, b]
-                    continue
-                pair.near.append((time, gap <= c.on, depth, sure))
-                while pair.near and not pair.near[0][1]:
-                    pair.near.pop(0)
-                if not pair.near:
-                    del self.pairs[a, b]
-                    continue
-                recent = [n for n in pair.near if n[0] >= time - 2 * c.start]
-                share = sum(n[1] for n in recent) / len(recent)
-                if share < c.share:
-                    pair.near = pair.near[1:]
-                elif time - pair.near[0][0] >= c.start and gap <= c.on:
-                    pair.active, pair.apart_since = True, None
-                    hits = [n for n in pair.near if n[1]]
-                    deep = np.median([n[2] for n in hits]) / self.unit
-                    score = 0.45 + 0.35 * min(1.0, deep / 12) + 0.20 * share
-                    started.append((a, b, pair.near[0][0], round(float(score * min(1.0, 0.3 + np.mean([n[3] for n in hits]))), 2)))
+                views[a, b] = gap / self.unit, depth, min(shapes[a][1], shapes[b][1])
+        for pair in assumed:
+            views[tuple(sorted(pair))] = 0.0, 6 * self.unit, 0.5
+        for a, b in self.pairs:
+            # Hands out of view touch nothing. Any other missing object pauses the contact.
+            if HANDS in (a, b) and HANDS not in shapes and (a if b == HANDS else b) in shapes:
+                views[a, b] = 40.0, 0.0, 0.5
+        for (a, b), (gap, depth, sure) in views.items():
+            self._update(time, a, b, gap, depth, sure, shapes, veiled, started, ended)
         return started, ended
+
+    def _update(self, time, a, b, gap, depth, sure, shapes, veiled, started, ended):
+        c = self.cfg
+        pair = self.pairs.get((a, b))
+        if pair is None:
+            if gap > c.on:
+                return
+            pair = self.pairs[a, b] = Pair(seen=(self.steps, time))
+        if self.steps - pair.seen[0] > 3 and time - pair.seen[1] > 0.15:
+            pair.near, pair.apart_since = [], None
+        pair.seen = self.steps, time
+        if gap <= c.on and a in shapes and b in shapes:
+            pair.outlines = shapes[a][0], shapes[b][0]
+        if pair.active:
+            if gap <= c.off or ({a, b} & set(veiled) and self._unmoved(pair, a, b, shapes)):
+                pair.apart_since = None
+            elif pair.apart_since is None:
+                pair.apart_since = time
+            elif time - pair.apart_since >= c.end:
+                ended.append((a, b, pair.apart_since))
+                del self.pairs[a, b]
+            return
+        pair.near.append((time, gap <= c.on, depth, sure))
+        while pair.near and not pair.near[0][1]:
+            pair.near.pop(0)
+        if not pair.near:
+            del self.pairs[a, b]
+            return
+        recent = [n for n in pair.near if n[0] >= time - 2 * c.start]
+        share = sum(n[1] for n in recent) / len(recent)
+        if share < c.share:
+            pair.near = pair.near[1:]
+        elif time - pair.near[0][0] >= c.start and gap <= c.on:
+            pair.active, pair.apart_since = True, None
+            hits = [n for n in pair.near if n[1]]
+            deep = np.median([n[2] for n in hits]) / self.unit
+            score = 0.45 + 0.35 * min(1.0, deep / 12) + 0.20 * share
+            started.append((a, b, pair.near[0][0], round(float(score * min(1.0, 0.3 + np.mean([n[3] for n in hits]))), 2)))
+
+    def _unmoved(self, pair, a, b, shapes):
+        """True when both outlines still lie inside the ones from the last touch, so they only look smaller."""
+        if HANDS in (a, b) or pair.outlines is None or a not in shapes or b not in shapes:
+            return False
+        for now, then in zip((a, b), pair.outlines):
+            new, old = raster(shapes[now][0], self.size, 1 / 8), raster(then, self.size, 1 / 8)
+            if (new & cv2.dilate(old, np.ones((3, 3), np.uint8))).sum() < 0.95 * new.sum():
+                return False
+        return True

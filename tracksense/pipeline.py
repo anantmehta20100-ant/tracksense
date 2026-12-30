@@ -1,8 +1,8 @@
 """Frame by frame pipeline: detections, identities, contacts, contamination."""
 from .contact import ContactDetector
-from .detect import GROUP
+from .detect import GROUP, raster
 from .graph import HANDS, ContaminationGraph, Level
-from .identity import IdentityTracker
+from .identity import IdentityTracker, classes
 
 LABELS = {Level.NONE: "No contact seen", Level.POSSIBLE: "Possibly contaminated", Level.CONTAMINATED: "Contaminated"}
 NAMES = {Level.NONE: "none", Level.POSSIBLE: "possible", Level.CONTAMINATED: "contaminated"}
@@ -26,16 +26,36 @@ class Pipeline:
     def step(self, time, detections):
         self.time = time
         for ids in self.identity.step(time, detections):
+            # Nobody knows any more which of them was touching what. Contacts that go on are found again at once.
+            for a, b in self.contact.forget(ids):
+                self.graph.contact_end(time - 1e-6, a, b)
             self.graph.identity_lost(time, ids)
         shapes = {t.id: ([t.det.polygon], t.det.confidence) for t in self.identity.visible() if t.time == time}
         hands = [d for d in detections if GROUP[d.cls] == 2 and d.confidence >= 0.35]
+        assumed = self._stacked(time)
         if hands:
             shapes[HANDS] = ([h.polygon for h in hands], max(h.confidence for h in hands))
-        started, ended = self.contact.step(time, shapes)
+            assumed += [(HANDS, t.id) for t in self.identity.under_hand()]
+        started, ended = self.contact.step(time, shapes, assumed, [t.id for t in self.identity.veiled()])
         for a, b, start, confidence in started:
             self.graph.contact_start(start, a, b, confidence)
         for a, b, end in ended:
             self.graph.contact_end(end, a, b)
+
+    def _stacked(self, time):
+        """Pairs where a dish now stands on top of the last place of an object that vanished without a hand on it."""
+        out = []
+        dishes = [t for t in self.identity.visible() if t.time == time and GROUP[t.cls] == 1]
+        for under in self.identity.missing():
+            if under.covered >= 0.3:
+                continue
+            below = raster([under.det.polygon], self.size, 1 / 8)
+            for top in dishes:
+                above = raster([top.det.polygon], self.size, 1 / 8)
+                both = (below & above).sum()
+                if both >= 0.4 * below.sum() or (GROUP[under.cls] == 1 and both >= 0.6 * above.sum()):
+                    out.append((under.id, top.id))
+        return out
 
     def mark_source(self, obj):
         if obj not in self.identity.tracks:
@@ -44,10 +64,12 @@ class Pipeline:
 
     def view_interrupted(self):
         """The camera was away, so look alike objects may have been moved without us seeing it."""
-        for cls in {t.cls for t in self.identity.tracks.values()}:
-            ids = sorted(t.id for t in self.identity.tracks.values() if t.cls == cls)
+        tracks = self.identity.tracks.values()
+        for cls in {c for t in tracks for c in classes(t.votes)}:
+            ids = sorted(t.id for t in tracks if cls in classes(t.votes))
             if len(ids) > 1:
                 self.graph.identity_lost(self.time, ids)
+        self.identity.interrupted()
 
     def objects(self):
         out = []
@@ -60,7 +82,7 @@ class Pipeline:
                 "state_label": "Allergen source" if source else LABELS[level],
                 "uncertain": self.graph.is_uncertain(t.id),
                 "polygon": [[round(float(x) / self.size[0], 4), round(float(y) / self.size[1], 4)] for x, y in t.det.polygon],
-                "chain": [{"id": s["id"], "label": display_name(s["id"]), "time": round(s["time"], 2), "how": s["how"],
+                "chain": [{"id": s["id"], "label": display_name(s["id"]), "time": round(max(0, s["time"]), 2), "how": s["how"],
                            "confidence": s["confidence"]} for s in self.graph.chain(t.id)],
             })
         return out
@@ -77,6 +99,6 @@ class Pipeline:
                                      else f"{who[0]} possibly contaminated: it may have been mixed up with {who[-1]}"),
                 "uncertain": lambda: f"Cannot tell {' and '.join(who)} apart. Both marked uncertain",
             }[e["kind"]]()
-            out.append({"seq": i, "time": round(e["time"], 2), "kind": e["kind"], "text": text,
+            out.append({"seq": i, "time": round(max(0, e["time"]), 2), "kind": e["kind"], "text": text,
                         "ids": [x for x in e["ids"] if x], "confidence": e.get("confidence")})
         return out

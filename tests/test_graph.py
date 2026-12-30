@@ -193,3 +193,12 @@ def test_ongoing_contact_restores_certainty_after_identity_loss():
     g.contact_start(1, "fork_1", "plate")
     g.identity_lost(2, ["fork_1", "fork_2"])
     assert levels(g, "fork_1", "fork_2") == [CONTAMINATED, POSSIBLE]
+
+
+def test_an_object_is_not_contaminated_again_by_what_it_contaminated():
+    g = ContaminationGraph()
+    g.contact_start(0, "fork_1", "plate")
+    g.mark_source(1, "fork_1")
+    g.identity_lost(2, ["fork_1", "fork_2"])
+    assert levels(g, "fork_1", "fork_2", "plate") == [POSSIBLE, POSSIBLE, CONTAMINATED]
+    assert g.chain("plate")[0]["how"] == "source"

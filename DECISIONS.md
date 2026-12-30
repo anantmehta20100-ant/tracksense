@@ -23,26 +23,27 @@ Choices made while the owner was away, with the reason for each.
 11. **Segmentation instead of boxes** (`yolo26n-seg`). Boxes of round and diagonal objects overlap long before the objects touch.
 12. **Nano size**, because it had to be trained on a CPU. On the RTX 5060 a larger model is worth trying: `scripts/train.py --base yolo26s-seg.pt`.
 13. **Person is the hand detector.** COCO has no hand class. From above, the visible part of a person is a hand and arm. A hand specific model would need another dataset.
+14. **6 epochs.** One epoch takes over 20 minutes on this CPU. On the laptop GPU, longer training is cheap.
 
 ## Identity
 
-14. **ByteTrack links frames, a memory layer owns the ID.** When a track ends, the object is remembered as hidden with the area a hand could have taken it to.
-15. **Boxes are padded before overlap matching.** A fork carried sideways moves further than its own width between frames.
-16. **When it cannot know, it says so.** If two look alike objects were both hidden, both are marked uncertain, even when the nearest match may be right. This is also what an unflagged but lucky guess counts as in the scores: an error.
-17. **An uncertain pair shares the worse state as "Possibly contaminated".** Neither keeps "Contaminated", because the app no longer knows which one it was.
+15. **ByteTrack links frames, a memory layer owns the ID.** When a track ends, the object is remembered as hidden with the area a hand could have taken it to.
+16. **Boxes are padded before overlap matching.** A fork carried sideways moves further than its own width between frames.
+17. **When it cannot know, it says so.** If two look alike objects were both hidden, both are marked uncertain, even when the nearest match may be right. This is also what an unflagged but lucky guess counts as in the scores: an error.
+18. **An uncertain pair shares the worse state as "Possibly contaminated".** Neither keeps "Contaminated", because the app no longer knows which one it was.
 
 ## Contact and contamination
 
-18. **Contact confidence is a heuristic score**, from outline overlap, steadiness over time and detector confidence. It is not a probability.
-19. **Contacts pause while an object is hidden.** They neither start nor end until it is seen again.
-20. **All hands are one item.** With the hands option on, anything one hand picks up can reach anything the other hand touches. This is the cautious choice.
-21. **Marking a source works from that moment on.** Contacts that already ended do not count. Contacts still going on do.
-22. **Reset** clears sources, states and history but keeps contacts that are still going on, so marking a new source works at once.
+19. **Contact confidence is a heuristic score**, from outline overlap, steadiness over time and detector confidence. It is not a probability.
+20. **Contacts pause while an object is hidden.** They neither start nor end until it is seen again.
+21. **All hands are one item.** With the hands option on, anything one hand picks up can reach anything the other hand touches. This is the cautious choice.
+22. **Marking a source works from that moment on.** Contacts that already ended do not count. Contacts still going on do.
+23. **Reset** clears sources, states and history but keeps contacts that are still going on, so marking a new source works at once.
 
 ## App
 
-23. **Video files open paused on the first frame**, so the source can be marked before anything moves. Files are processed frame by frame and never skip frames, so on a slow computer they play slower than real time.
-24. **The server only answers this computer** and refuses requests from other websites. It has no login.
-25. **If the camera drops out**, the app keeps the last states, reconnects by itself, and marks look alike objects uncertain because they may have been moved unseen.
-26. **Ultralytics usage analytics are switched off.**
-27. **`run.ps1 -Demo` renders the demo clip on first use**, because clips may not be committed. It downloads 149 photos, about 25 MB.
+24. **Video files open paused on the first frame**, so the source can be marked before anything moves. Files are processed frame by frame and never skip frames, so on a slow computer they play slower than real time.
+25. **The server only answers this computer** and refuses requests from other websites. It has no login.
+26. **If the camera drops out**, the app keeps the last states, reconnects by itself, and marks look alike objects uncertain because they may have been moved unseen.
+27. **Ultralytics usage analytics are switched off.**
+28. **`run.ps1 -Demo` renders the demo clip on first use**, because clips may not be committed. It downloads 149 photos, about 25 MB.

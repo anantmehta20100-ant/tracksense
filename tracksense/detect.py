@@ -50,11 +50,13 @@ def polygon_iou(a, b, size):
 
 
 def remove_duplicates(dets, size):
-    """The same object is sometimes reported twice, for example as a fork and as a knife."""
+    """The same object is sometimes reported twice, for example as a fork and as a knife.
+    A bowl standing on a plate also overlaps a lot, so two different dishes must match almost exactly."""
+    limit = lambda k, d: 0.85 if GROUP[d.cls] == 1 and k.cls != d.cls else 0.6
     kept = []
     for d in sorted(dets, key=lambda d: -d.confidence):
         twin = any(GROUP[k.cls] == GROUP[d.cls] and box_iou(k.box, d.box) > 0.5
-                   and polygon_iou(k.polygon, d.polygon, size) > 0.6 for k in kept)
+                   and polygon_iou(k.polygon, d.polygon, size) > limit(k, d) for k in kept)
         if not twin:
             kept.append(d)
     return kept

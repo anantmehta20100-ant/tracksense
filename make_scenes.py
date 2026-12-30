@@ -602,17 +602,18 @@ def check(group, contacts, closest, hidden, events):
 
 
 def intervals(events, hidden):
-    """Attach the real covered interval to each scripted occlusion."""
-    n = len(next(iter(hidden.values())))
-    cursor = 0
-    for e in events:
-        level = np.min([hidden[t] for t in e["covered"]], axis=0)
-        start = cursor + int(np.argmax(level[cursor:] > 0.99))
-        stop = start + int(np.argmax(level[start:] < 0.99)) if (level[start:] < 0.99).any() else n - 1
-        if level[start] <= 0.99:
-            raise Reject("not hidden")
-        e.update(start=start / FPS, end=stop / FPS)
-        cursor = stop
+    """Attach the real covered interval to each scripted occlusion. One event = one visit of the hand."""
+    touched = np.max(list(hidden.values()), axis=0) > 0.05
+    edges = np.flatnonzero(np.diff(np.r_[0, touched.astype(int), 0]))
+    visits = [(a, b) for a, b in zip(edges[::2], edges[1::2]) if max(h[a:b].max() for h in hidden.values()) > 0.99]
+    if len(visits) != len(events):
+        raise Reject("visits do not match the script")
+    for e, (a, b) in zip(events, visits):
+        covered = np.min([hidden[t][a:b] for t in e["covered"]], axis=0) > 0.99
+        if not covered.any() or any(h[a:b].max() > 0.99 for t, h in hidden.items() if t not in e["covered"]):
+            raise Reject("not hidden as scripted")
+        at = a + np.flatnonzero(covered)
+        e.update(start=int(at[0]) / FPS, end=int(at[-1] + 1) / FPS)
     return events
 
 

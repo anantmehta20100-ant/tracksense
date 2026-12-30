@@ -48,7 +48,9 @@ class ContaminationGraph:
         self._add(time, START, (a, b), confidence)
 
     def contact_end(self, time, a, b):
-        self._add(time, END, (a, b))
+        """An end is confirmed late and dated back. It never goes before the latest start of the same contact."""
+        starts = [e.time for e in self.events if e.kind == START and set(e.ids) == {a, b}]
+        self._add(max([time, *starts]), END, (a, b))
 
     def mark_source(self, time, obj):
         self._add(time, SOURCE, (obj,))
@@ -72,7 +74,8 @@ class ContaminationGraph:
         self._state = None
 
     def _ordered(self):
-        return sorted(self.events, key=lambda e: (e.time, e.kind))
+        """By time. At the same moment: starts first, ends last, marks and losses in the order they came in."""
+        return sorted(self.events, key=lambda e: (e.time, {START: 0, END: 2}.get(e.kind, 1)))
 
     @property
     def state(self):
@@ -97,6 +100,16 @@ class ContaminationGraph:
             s.log.append({"time": cause["time"], "kind": kind, "ids": [obj, cause["via"]],
                           "how": cause["how"], "confidence": cause["confidence"]})
 
+        def came_from(x, y):
+            """An object is not contaminated again by something it contaminated itself."""
+            seen = set()
+            while x is not None and x in s.cause and x not in seen:
+                seen.add(x)
+                x = s.cause[x]["via"]
+                if x == y:
+                    return True
+            return False
+
         def spread(start, time):
             queue = [start]
             while queue:
@@ -105,7 +118,7 @@ class ContaminationGraph:
                     if x not in pair:
                         continue
                     y = next(i for i in pair if i != x)
-                    if s.level.get(y, Level.NONE) < s.level.get(x, Level.NONE):
+                    if s.level.get(y, Level.NONE) < s.level.get(x, Level.NONE) and not came_from(x, y):
                         raise_to(y, s.level[x], {"time": time, "via": x, "how": "contact", "confidence": confidence})
                         queue.append(y)
 

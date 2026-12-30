@@ -2,6 +2,7 @@
 import argparse
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -29,7 +30,8 @@ def main():
     total = float((a @ a).sum())
     print(f"tensor op on {a.device}: sum={total:.0f} in {(time.perf_counter() - start) * 1000:.1f} ms")
 
-    model = YOLO("weights/yolo26n-seg.pt")
+    tuned = Path(__file__).resolve().parents[1] / "weights/tracksense-seg.pt"
+    model = YOLO(str(tuned) if tuned.exists() else "yolo26n-seg.pt")
     frame = np.random.randint(0, 255, (720, 1280, 3), np.uint8)
     model.predict(frame, device=device, verbose=False)
     start = time.perf_counter()

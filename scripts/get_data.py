@@ -2,6 +2,7 @@
 
 Training labels: fork, knife, spoon, bowl, cup and person come from COCO, which labels them exhaustively.
 Plate comes from LVIS. Only images where LVIS says plate is fully labelled or verified absent are used.
+An image that has only a paper or salad plate label was never checked for plain plates, so it is left out.
 No image from COCO val2017 (LVIS minival) is ever used for training.
 With --cutouts, download only the photos that make_scenes.py needs.
 """
@@ -94,15 +95,17 @@ def main():
         d = json.loads((RAW / f"lvis_v1_{split}.json").read_text())
         ids = {c["id"] for c in d["categories"] if c["name"] in PLATES}
         main_id = next(c["id"] for c in d["categories"] if c["name"] == "plate")
-        local = defaultdict(list)
+        local, checked = defaultdict(list), set()
         for a in d["annotations"]:
             if a["category_id"] in ids:
                 local[a["image_id"]].append(a["segmentation"])
+            if a["category_id"] == main_id:
+                checked.add(a["image_id"])
         for im in d["images"]:
             if "val2017" in im["coco_url"]:
                 continue
             complete = main_id not in im["not_exhaustive_category_ids"]
-            if (im["id"] in local and complete) or main_id in im["neg_category_ids"]:
+            if (im["id"] in checked and complete) or main_id in im["neg_category_ids"]:
                 images[im["id"]] = im
                 plates[im["id"]] = local.get(im["id"], [])
 

@@ -1,0 +1,193 @@
+"""Whole pipeline scenes with simple rectangles. Each one once ended with a contaminated item shown as "No contact seen"."""
+import numpy as np
+import pytest
+from helpers import det, fork, hand, plate
+
+from tracksense.detect import remove_duplicates
+from tracksense.graph import Level
+from tracksense.pipeline import Pipeline
+
+C, P, N = Level.CONTAMINATED, Level.POSSIBLE, Level.NONE
+
+
+def cut(d, h):
+    """What stays visible of d under a hand, or None when little is left."""
+    x0, y0, x1, y1 = d.box
+    a, b, c, e = h.box
+    if a >= x1 or c <= x0 or b >= y1 or e <= y0:
+        return d
+    parts = [(x0, y0, min(x1, a), y1), (max(x0, c), y0, x1, y1), (x0, y0, x1, min(y1, b)), (x0, max(y0, e), x1, y1)]
+    parts = [q for q in parts if q[2] > q[0] and q[3] > q[1]]
+    q = max(parts, key=lambda q: (q[2] - q[0]) * (q[3] - q[1]), default=None)
+    if q is None or (q[2] - q[0]) * (q[3] - q[1]) < 0.3 * (x1 - x0) * (y1 - y0):
+        return None
+    return det(d.cls, q[0], q[1], q[2] - q[0], q[3] - q[1], d.confidence)
+
+
+class Scene:
+    def __init__(self, **k):
+        self.p, self.f = Pipeline((1280, 720), **k), 0
+
+    def run(self, items, frames=1, h=None):
+        for _ in range(frames):
+            seen = [s for s in (cut(d, h) if h else d for d in items) if s is not None] + ([h] if h else [])
+            self.p.step(self.f / 30, remove_duplicates(seen, (1280, 720)))
+            self.f += 1
+        return self
+
+    def at(self, x, cls=None):
+        return min((t for t in self.p.identity.visible() if cls in (None, t.det.cls)), key=lambda t: abs(t.det.box[0] - x)).id
+
+    def mark(self, x):
+        self.p.mark_source(self.at(x))
+
+    def level(self, x, cls=None):
+        return self.p.graph.level(self.at(x, cls))
+
+    def unsure(self, x):
+        return self.p.graph.is_uncertain(self.at(x))
+
+
+def knife(x, y=300):
+    return det("knife", x, y, 30, 200)
+
+
+def cover(x, w=60):
+    return hand(x - 15, w=w)
+
+
+@pytest.mark.parametrize("speed", [12, 20, 30, 40])
+@pytest.mark.parametrize("gap", [50, 70])
+@pytest.mark.parametrize("other", [fork, knife])
+def test_hand_sweeping_over_two_items_never_swaps_them_silently(speed, gap, other):
+    s = Scene().run([fork(300), other(300 + gap)], 15)
+    s.mark(300)
+    items = [fork(300), other(300 + gap)]
+    s.run(items, 30, cover(300))
+    for x in range(300, 900, speed):
+        s.run(items, 1, cover(x))
+    s.run(items, 40)
+    if other is knife:
+        assert s.level(300) == C and s.level(300 + gap) == N
+    else:
+        assert s.level(300) == C and s.level(300 + gap) == N or s.unsure(300) and s.unsure(300 + gap) and P in (s.level(300), s.level(300 + gap))
+        assert s.level(300) != N
+
+
+def test_misread_class_on_return_does_not_swap_ids():
+    s = Scene().run([fork(300), knife(370)], 15)
+    s.mark(300)
+    s.run([], 30, cover(300, 140))
+    s.run([knife(300), knife(370)], 3).run([knife(300), fork(370)], 40)
+    assert s.level(370) == C and s.level(300) == N
+
+
+def test_misread_class_after_leaving_the_frame_is_flagged():
+    s = Scene().run([fork(100)], 15)
+    s.mark(100)
+    s.run([], 40).run([knife(900)], 5).run([fork(900)], 60)
+    assert s.level(900) == P and s.unsure(900)
+
+
+def test_forks_with_one_misread_at_the_start_still_count_as_look_alikes():
+    s = Scene().run([knife(300), fork(370)], 6).run([fork(300), fork(370)], 100)
+    s.mark(300)
+    s.run([], 40, cover(300, 140)).run([fork(300), fork(370)], 20)
+    assert s.unsure(300) and s.unsure(370) and s.level(300) == s.level(370) == P
+
+
+def test_more_forks_come_back_than_were_hidden():
+    s = Scene().run([fork(300)], 15)
+    s.mark(300)
+    s.run([], 30, cover(300, 200)).run([fork(330), fork(420)], 30)
+    assert s.unsure(330) and s.unsure(420) and s.level(420) == P
+
+
+def test_clean_fork_left_in_place_while_the_source_is_carried_on():
+    s = Scene().run([fork(300)], 15)
+    s.mark(300)
+    s.run([], 30, cover(300, 140))
+    for x in range(300, 660, 12):
+        s.run([fork(300)], 1, cover(x, 100))
+    s.run([fork(300), fork(655)], 40)
+    assert s.level(655) == P and s.unsure(655)
+
+
+@pytest.mark.parametrize("speed", [20, 40, 80])
+def test_hand_that_grabs_quickly_and_leaves_still_carries_contamination(speed):
+    s = Scene(hands_carry=True).run([fork(300), det("cup", 900, 300, 90, 90)], 15)
+    s.mark(300)
+    cup = det("cup", 900, 300, 90, 90)
+    for y in range(720, 280, -speed):
+        s.run([fork(300), cup], 1, hand(245, y))
+    s.run([fork(300), cup], 30, hand(245))
+    for y in range(280, 720, speed):
+        s.run([cup], 1, hand(245, y))
+    s.run([cup], 20).run([cup], 30, hand(860, 340))
+    assert s.level(900) == C
+
+
+def test_hands_out_of_view_no_longer_touch_anything():
+    s = Scene(hands_carry=True).run([fork(300), det("cup", 900, 300, 90, 90)], 15)
+    cup = det("cup", 900, 300, 90, 90)
+    s.run([fork(300), cup], 20, hand(310, 420)).run([fork(300), cup], 60)
+    s.mark(300)
+    s.run([fork(300), cup], 30, hand(860, 340))
+    assert s.level(900) == N
+
+
+def test_contamination_received_before_hiding_is_kept():
+    dish = plate(100)
+    s = Scene().run([dish, fork(300, 150), knife(700)], 15)
+    s.mark(700)
+    s.run([dish, fork(300, 150), knife(330, 100)], 1)
+    for x in range(700, 280, -20):
+        s.run([dish, fork(300, 150), det("knife", x, 330, 200, 25)], 1)
+    s.run([dish, fork(300, 150), det("knife", 280, 330, 200, 25)], 15)
+    near = det("fork", 325, 150, 12, 200)
+    s.run([dish, near], 2, hand(286, 100, 38)).run([dish], 40, hand(286, 100, 60)).run([dish, fork(420, 150)], 30)
+    assert s.level(420, "fork") in (C, P)
+
+
+@pytest.mark.parametrize("size", [160, 175, 190])
+@pytest.mark.parametrize("speed", [20, 40, 60])
+def test_bowl_put_on_a_contaminated_plate(size, speed):
+    dish = det("plate", 400, 200, 220, 220, 0.85)
+    bowl = lambda x: det("bowl", x, 215, size, size, 0.9)
+    s = Scene().run([dish, bowl(900)], 15)
+    s.mark(400)
+    for x in range(900, 415, -speed):
+        s.run([dish, bowl(x)], 1)
+    s.run([dish, bowl(415)], 40)
+    assert s.level(415, "bowl") == C
+
+
+def test_look_alikes_and_kinds_after_the_camera_was_away():
+    spoon = lambda x: det("spoon", x, 300, 30, 200)
+    s = Scene().run([fork(300), spoon(800)], 15)
+    s.mark(300)
+    s.p.view_interrupted()
+    s.run([spoon(300), fork(800)], 40)
+    assert s.level(800) == C and s.level(300) == N
+    s = Scene().run([fork(300), fork(800)], 15)
+    s.mark(300)
+    s.p.view_interrupted()
+    s.run([fork(300), fork(800)], 40)
+    assert s.unsure(300) and s.unsure(800) and s.level(800) == P
+
+
+def test_reset_just_after_two_items_separate_leaves_no_contact_behind():
+    dish = plate(100)
+    s = Scene().run([dish, fork(300, 150)], 20).run([dish, fork(345, 150)], 3)
+    s.p.graph.reset(s.p.time)
+    s.run([dish, fork(600, 150)], 60)
+    s.mark(100)
+    assert s.level(600) == N
+
+
+def test_source_marked_on_the_frame_of_the_doubt_counts():
+    s = Scene().run([fork(300), fork(370)], 10).run([], 40, cover(300, 140))
+    while not s.p.graph.is_uncertain("fork-1"):
+        s.run([fork(300), fork(370)], 1)
+    s.mark(300)
+    assert s.level(300) == C and not s.unsure(300)
